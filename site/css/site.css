@@ -22,7 +22,7 @@ img{max-width:100%;height:auto;display:block}
 a{color:inherit}
 button{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--navy);outline-offset:2px}
-.draftbar :focus-visible,.hero :focus-visible,.cal :focus-visible,.archive :focus-visible,.foot :focus-visible,.subvis :focus-visible,.course:focus-visible{outline-color:var(--gold)}
+.draftbar :focus-visible,.stage :focus-visible,.cal :focus-visible,.archive :focus-visible,.foot :focus-visible,.subvis :focus-visible,.course:focus-visible{outline-color:var(--gold)}
 .wrap{max-width:var(--wrap);margin:0 auto;padding:0 24px}
 .sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .skip{position:absolute;left:12px;top:-80px;z-index:200;background:var(--navy);color:#fff;padding:12px 18px;text-decoration:none;font-weight:600}
@@ -308,3 +308,53 @@ tr.rest td{background:#F1F6FB;color:var(--navy);font-weight:600}
 @media (max-width:640px){.board-list .hide-sm{display:none}}
 .course .est{color:var(--gold-2);border-color:var(--gold-2)}
 @media (max-width:560px){.hero-meta{flex-direction:column;margin-top:32px}.hero-meta li{display:flex;align-items:baseline;gap:12px;padding:12px 0;border-bottom:1px solid rgba(255,255,255,.12)}.hero-meta li+li{padding-left:0;border-left:0}.hero-meta b{font-size:18px;margin:0;white-space:nowrap}}
+
+/* 미니멀 첫 화면 (2026. 11. 29. 사용자 선택 방향): 흰 바탕·넓은 여백·큰 제목, 사진은 아래 무대 한 장만 */
+.hero{background:#fff;color:var(--ink)}
+.hero::before{content:none}
+.hero .wrap{display:block;min-height:0}
+.hero-copy{max-width:820px;margin:0 auto;padding:96px 0 56px;text-align:center}
+.hero-eyebrow{color:var(--sea);justify-content:center}
+.hero-eyebrow img{width:28px}
+.hero h1{color:var(--navy);font-size:clamp(34px,5.4vw,68px);letter-spacing:-.035em}
+.hero-lead{color:var(--ink-2);margin:24px auto 36px}
+.hero-cta{justify-content:center}
+.hero .btn-gold{background:var(--navy);color:#fff}.hero .btn-gold:hover{background:var(--navy-2)}
+.hero .btn-ghost{border-color:var(--line);color:var(--navy)}.hero .btn-ghost:hover{background:var(--mist-2)}
+.hero-note{color:var(--ink-3)}
+.hero-meta{margin:44px auto 0;border-top:1px solid var(--line);max-width:640px;text-align:left}
+.hero-meta li{color:var(--ink-3)}
+.hero-meta li+li{border-left-color:var(--line)}
+.hero-meta b{color:var(--navy)}
+.stage{position:relative;height:560px;border-radius:20px 20px 0 0;overflow:hidden;isolation:isolate}
+.stage .hero-bg{z-index:-1}
+.stage::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(15,29,74,.15),rgba(15,29,74,.45))}
+.stage .demo{position:absolute;top:0;left:0;right:0;bottom:0;height:100%!important;margin:0!important}
+.stage .phone{bottom:-250px}
+.quick{margin-top:-1px}
+.quick ul{border-radius:0 0 12px 12px}
+@media (max-width:1020px){.hero-copy{padding:64px 0 40px}.stage{margin:0 -24px;border-radius:0;height:520px}.stage .phone{bottom:-270px}}
+@media (max-width:560px){.hero-copy{text-align:left}.hero-eyebrow,.hero-cta{justify-content:flex-start}.hero-meta{margin-top:32px}.stage{height:500px}.stage .phone{bottom:-300px}}
+@media (max-width:420px){.stage .phone{bottom:-235px}}
+@media (max-width:860px){.quick{padding-top:0}.quick ul{border-radius:0}}
+/* 미니멀 공통: 어두운 면을 걷어 내고 흰 바탕·옅은 회색 면·남색 글자로 통일 */
+.cal,.archive{background:var(--mist-2);color:var(--ink);border:1px solid var(--line)}
+.cal h3{color:var(--sea)}
+.cal .dday{color:var(--navy)}
+.cal .dday-label{color:var(--ink-2)}
+.cal ol{border-top-color:var(--line)}
+.cal li{border-bottom-color:var(--line)}
+.cal li time{color:var(--ink-3)}
+.cal li.next,.cal li.next time{color:var(--navy)}
+.cal .btn-gold,.archive .btn-gold{background:var(--navy);color:#fff}
+.archive h2{color:var(--navy)}
+.archive p{color:var(--ink-2)}
+.archive .btn-ghost{border-color:var(--line);color:var(--navy);background:#fff}
+.cal :focus-visible,.archive :focus-visible,.subvis :focus-visible{outline-color:var(--navy)}
+.subvis{background:#fff;color:var(--ink);border-bottom:1px solid var(--line)}
+.subvis img,.subvis::before{display:none}
+.subvis .wrap{padding-top:64px;padding-bottom:48px}
+.crumb{color:var(--ink-3)}
+.crumb li+li::before{color:var(--line)}
+.subvis h1{color:var(--navy);font-size:clamp(32px,4.4vw,52px);letter-spacing:-.03em}
+.subvis p{color:var(--ink-2)}

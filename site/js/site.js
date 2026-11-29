@@ -2,6 +2,20 @@
 (function () {
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  /* 스크롤하면 차례로 나타나기 (스크립트가 없거나 동작 줄이기 설정이면 처음부터 보임) */
+  if (!reduce && 'IntersectionObserver' in window) {
+    var rv = document.querySelectorAll('.sec-title, .board, .cal, .course, .why-photo, .why > div, .archive, .content section, .cards3 .card, .steps li');
+    document.documentElement.classList.add('rv-on');
+    var ro = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); ro.unobserve(e.target); } });
+    }, { rootMargin: '0px 0px -8% 0px' });
+    rv.forEach(function (el, i) {
+      var sib = el.parentNode ? [].indexOf.call(el.parentNode.children, el) : 0;
+      el.style.transitionDelay = Math.min(sib, 5) * 70 + 'ms';
+      el.classList.add('rv'); ro.observe(el);
+    });
+  }
+
   /* 모바일 메뉴 */
   var head = document.querySelector('.head');
   var toggle = document.querySelector('.menu-toggle');

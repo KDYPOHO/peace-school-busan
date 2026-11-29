@@ -358,3 +358,11 @@ tr.rest td{background:#F1F6FB;color:var(--navy);font-weight:600}
 .crumb li+li::before{color:var(--line)}
 .subvis h1{color:var(--navy);font-size:clamp(32px,4.4vw,52px);letter-spacing:-.03em}
 .subvis p{color:var(--ink-2)}
+
+/* 차례로 나타나기: 아래에서 16px 떠오르며 흐릿함 없이 선명하게 */
+.rv-on .rv{opacity:0;transform:translateY(16px);transition:opacity .6s var(--out),transform .6s var(--out)}
+.rv-on .rv.in{opacity:1;transform:none}
+/* 카드 마감: 옅은 테두리 + 부드러운 그림자, 올리면 살짝 떠오름 */
+.card,.steps li{box-shadow:0 1px 2px rgba(15,29,74,.04),0 12px 32px -20px rgba(15,29,74,.18);transition:box-shadow .3s var(--out),transform .3s var(--out)}
+.card:hover,.steps li:hover{box-shadow:0 1px 2px rgba(15,29,74,.05),0 20px 40px -20px rgba(15,29,74,.28)}
+.cal,.archive{box-shadow:0 12px 32px -24px rgba(15,29,74,.2)}

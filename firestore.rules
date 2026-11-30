@@ -140,7 +140,7 @@ service cloud.firestore {
       return /databases/$(database)/documents/deepApps/$(uid);
     }
     function seatOwnerAfter(n, uid) {
-      return n is int && n >= 1 && n <= 40
+      return n is int && n >= 1 && n <= 50
         && existsAfter(seatPath(n)) && getAfter(seatPath(n)).data.uid == uid;
     }
     function freedSeat(n) {
@@ -186,7 +186,7 @@ service cloud.firestore {
       allow create: if isStaff()
         && request.resource.data.keys().hasOnly(['uid', 'seat'])
         && request.resource.data.uid is string
-        && request.resource.data.seat is int && request.resource.data.seat >= 1 && request.resource.data.seat <= 40
+        && request.resource.data.seat is int && request.resource.data.seat >= 1 && request.resource.data.seat <= 50
         && slot == string(request.resource.data.seat)
         && existsAfter(deepPath(request.resource.data.uid))
         && getAfter(deepPath(request.resource.data.uid)).data.status == 'selected'

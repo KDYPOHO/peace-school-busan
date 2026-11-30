@@ -61,7 +61,7 @@ export function demoSeed() {
     },
     users, attendance, deepApps: {}, scores,
     notices: [
-      { id: "n1", title: "[내일 3강] 북한 바로알기: 북한이탈 청년과의 대화", body: "내일 14:00 시작입니다. 앱의 QR 수강증을 준비해 주세요.", audience: "all", at: DEMO_NOW - 19 * 3_600_000 },
+      { id: "n1", title: "[내일 3강] 북한 바로알기: 북한이탈 청년과의 대화", body: "내일 13:00 시작입니다(12:30부터 접수). 앱의 QR 수강증을 준비해 주세요.", audience: "all", at: DEMO_NOW - 19 * 3_600_000 },
       { id: "n2", title: "[다시보기] 2강 요약 자료 안내", body: "지난 강의 요약 자료가 올라왔어요. 다시보기는 출석으로 인정되지 않아요.", audience: "all", at: DEMO_NOW - 9 * 86_400_000 }
     ],
     questions: [

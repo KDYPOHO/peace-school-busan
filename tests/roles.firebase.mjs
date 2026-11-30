@@ -40,12 +40,16 @@ test('심사위원은 참가자 개인정보를 볼 수 없고 자기 점수만 
   await assertFails(getDocs(collection(judge, 'questions')));
   await assertFails(getDocs(collection(judge, 'staff')));
   await assertSucceeds(getDoc(doc(judge, 'staff', 'judge')));
-  const score = { round: '예선', team: '1팀', crit: { 독창성: 8 }, judge: 'judge', at: serverTimestamp() };
-  await assertSucceeds(setDoc(doc(judge, 'scores', '예선_1팀_judge'), score));
+  const score = { round: '예선', team: 0, crit: [24, 20, 18, 12], judge: 'judge', at: serverTimestamp() };
+  await assertSucceeds(setDoc(doc(judge, 'scores', '예선_0_judge'), score));
+  await assertSucceeds(setDoc(doc(judge, 'scores', '본선_9_judge'), { ...score, round: '본선', team: 9 }));
   await assertSucceeds(getDocs(collection(judge, 'scores')));
-  await assertFails(setDoc(doc(judge, 'scores', '예선_1팀_operator'), { ...score, judge: 'operator' }));
-  await assertFails(setDoc(doc(judge, 'scores', '예선_2팀_judge'), { ...score, team: '2팀', extra: 1 }));
-  await assertFails(setDoc(doc(db('alice'), 'scores', '예선_1팀_alice'), { ...score, judge: 'alice' }));
+  await assertFails(setDoc(doc(judge, 'scores', '예선_0_operator'), { ...score, judge: 'operator' }));
+  await assertFails(setDoc(doc(judge, 'scores', '예선_1_judge'), { ...score, team: 1, extra: 1 }));
+  await assertFails(setDoc(doc(judge, 'scores', '예선_10_judge'), { ...score, team: 10 }));
+  await assertFails(setDoc(doc(judge, 'scores', '예선_1_judge'), { ...score, team: 1, crit: [31, 20, 18, 12] }));
+  await assertFails(setDoc(doc(judge, 'scores', '예선_1_judge'), { ...score, team: 1, crit: [20, 20, 18] }));
+  await assertFails(setDoc(doc(db('alice'), 'scores', '예선_0_alice'), { ...score, judge: 'alice' }));
   // 심사위원은 출석·공지 처리 불가
   await assertFails(setDoc(doc(judge, 'notices', 'n1'), { title: '공지', audience: 'all' }));
 });

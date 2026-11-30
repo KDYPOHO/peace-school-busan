@@ -174,18 +174,18 @@ test('이전 앱은 전체 공지를 조회하고 심화 공지는 선발자와 
   await assertSucceeds(deleteDoc(marker(alice)));
 });
 
-test('40번째 좌석 경쟁에서 한 명만 선발되고 취소와 탈퇴는 같은 작업에서 좌석을 해제한다', async () => {
+test('50번째 좌석 경쟁에서 한 명만 선발되고 취소와 탈퇴는 같은 작업에서 좌석을 해제한다', async () => {
   await fixture(async admin => {
     const batch = writeBatch(admin);
-    for (let n = 1; n < 40; n++) batch.set(doc(admin, 'deepSeats', String(n)), { uid: 'dummy-' + n, seat: n });
+    for (let n = 1; n < 50; n++) batch.set(doc(admin, 'deepSeats', String(n)), { uid: 'dummy-' + n, seat: n });
     for (const uid of ['alice', 'bob']) batch.set(doc(admin, 'deepApps', uid), { uid, status: 'submitted' });
     await batch.commit();
   });
   const selectLast = (staff, uid) => runTransaction(staff, async transaction => {
-    const seat = doc(staff, 'deepSeats', '40');
+    const seat = doc(staff, 'deepSeats', '50');
     if ((await transaction.get(seat)).exists()) return false;
-    transaction.set(seat, { uid, seat: 40 });
-    transaction.update(doc(staff, 'deepApps', uid), { status: 'selected', seat: 40, decidedAt: serverTimestamp() });
+    transaction.set(seat, { uid, seat: 50 });
+    transaction.update(doc(staff, 'deepApps', uid), { status: 'selected', seat: 50, decidedAt: serverTimestamp() });
     return true;
   });
   const staff = db('operator-one');
@@ -193,15 +193,15 @@ test('40번째 좌석 경쟁에서 한 명만 선발되고 취소와 탈퇴는 �
   assert.equal(results.filter(Boolean).length, 1);
   const [winner, other] = results[0] ? ['alice', 'bob'] : ['bob', 'alice'];
   await assertFails(deleteDoc(doc(db(winner), 'deepApps', winner)));
-  await assertFails(deleteDoc(doc(staff, 'deepSeats', '40')));
+  await assertFails(deleteDoc(doc(staff, 'deepSeats', '50')));
   const cancel = writeBatch(staff);
   cancel.update(doc(staff, 'deepApps', winner), { status: 'rejected', seat: deleteField(), decidedAt: serverTimestamp() });
-  cancel.delete(doc(staff, 'deepSeats', '40'));
+  cancel.delete(doc(staff, 'deepSeats', '50'));
   await assertSucceeds(cancel.commit());
   assert.ok(await selectLast(staff, other));
   const participant = db(other), withdraw = writeBatch(participant);
   withdraw.delete(doc(participant, 'deepApps', other));
-  withdraw.delete(doc(participant, 'deepSeats', '40'));
+  withdraw.delete(doc(participant, 'deepSeats', '50'));
   await assertSucceeds(withdraw.commit());
-  assert.equal((await getDoc(doc(staff, 'deepSeats', '40'))).exists(), false);
+  assert.equal((await getDoc(doc(staff, 'deepSeats', '50'))).exists(), false);
 });

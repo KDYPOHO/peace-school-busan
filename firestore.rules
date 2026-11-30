@@ -140,7 +140,7 @@ service cloud.firestore {
       return /databases/$(database)/documents/deepApps/$(uid);
     }
     function seatOwnerAfter(n, uid) {
-      return n is int && n >= 1 && n <= 40
+      return n is int && n >= 1 && n <= 50
         && existsAfter(seatPath(n)) && getAfter(seatPath(n)).data.uid == uid;
     }
     function freedSeat(n) {
@@ -186,7 +186,7 @@ service cloud.firestore {
       allow create: if isStaff()
         && request.resource.data.keys().hasOnly(['uid', 'seat'])
         && request.resource.data.uid is string
-        && request.resource.data.seat is int && request.resource.data.seat >= 1 && request.resource.data.seat <= 40
+        && request.resource.data.seat is int && request.resource.data.seat >= 1 && request.resource.data.seat <= 50
         && slot == string(request.resource.data.seat)
         && existsAfter(deepPath(request.resource.data.uid))
         && getAfter(deepPath(request.resource.data.uid)).data.status == 'selected'
@@ -250,13 +250,23 @@ service cloud.firestore {
     }
 
     // 해커톤 심사 점수: 관리자·운영진·심사위원. 점수는 본인 이름으로만 쓰고 고침
+    // 심사 점수: 독창성 30, 실현 가능성 30, 평화 가치 25, 발표 15 (config.js CRITERIA)
+    function validCrit(c) {
+      return c is list && c.size() == 4
+        && c[0] is int && c[0] >= 0 && c[0] <= 30
+        && c[1] is int && c[1] >= 0 && c[1] <= 30
+        && c[2] is int && c[2] >= 0 && c[2] <= 25
+        && c[3] is int && c[3] >= 0 && c[3] <= 15;
+    }
     match /scores/{id} {
       allow read: if canJudge();
       allow create, update: if canJudge()
         && request.resource.data.keys().hasOnly(['round', 'team', 'crit', 'judge', 'at'])
         && request.resource.data.judge == me()
         && request.resource.data.round in ['예선', '본선']
-        && id == request.resource.data.round + '_' + request.resource.data.team + '_' + me();
+        && request.resource.data.team is int && request.resource.data.team >= 0 && request.resource.data.team < 10
+        && validCrit(request.resource.data.crit)
+        && id == request.resource.data.round + '_' + string(request.resource.data.team) + '_' + me();
       allow delete: if isStaff() || (canJudge() && resource.data.judge == me());
     }
 

@@ -1,5 +1,6 @@
 // 간담회 시연용 가상 자료 (실제 참가자 정보 없음, 이름은 모두 "가상 참가자 nn")
 // 시연 시각은 2027. 5. 15.(토) 14:20 (3강 진행 중)으로 고정해 출석·현황 화면을 보여 줌
+import { prelimResult } from "./awards.js";
 import { APP, LECTURES, TEAMS, CRITERIA } from "./config.js";
 import { REGION_COUNCILS } from "./councils.js";
 
@@ -49,9 +50,14 @@ export function demoSeed() {
     if (uid !== DEMO_ACCOUNTS.p.uid && k % 2 === 0) attendance[`3_${uid}`] = { uid, lecture: 3, method: u.mode === "online" ? "online" : "qr", at: at(3), by: "demo_admin" };
   }
   const scores = {};
-  TEAMS.slice(0, 6).forEach((team, i) => {
-    scores[`예선_${team}_demo_judge`] = { round: "예선", team, judge: "demo_judge", at: DEMO_NOW, crit: Object.fromEntries(CRITERIA.map((c, j) => [c.k, 6 + ((i + j) % 4)])) };
-  });
+  // 예선 10팀(심사위원 2명), 조별 상위 2팀은 본선 점수까지 — 시상 결과(안) 화면 시연용
+  const crit = (team, judge, round) => CRITERIA.map((c, j) => Math.min(c.w, Math.round(c.w * (0.55 + (((team * 7 + j * 3 + judge * 5 + (round === "본선" ? 2 : 0)) % 9) * 0.05)))));
+  TEAMS.forEach((_, team) => ["demo_judge", "demo_judge2"].forEach((judge, jn) => {
+    scores[`예선_${team}_${judge}`] = { round: "예선", team, judge, at: DEMO_NOW, crit: crit(team, jn, "예선") };
+  }));
+  prelimResult(Object.values(scores)).finalists.forEach(team => ["demo_judge", "demo_judge2"].forEach((judge, jn) => {
+    scores[`본선_${team}_${judge}`] = { round: "본선", team, judge, at: DEMO_NOW, crit: crit(team, jn, "본선") };
+  }));
   return {
     me: null,
     staff: {
@@ -61,7 +67,7 @@ export function demoSeed() {
     },
     users, attendance, deepApps: {}, scores,
     notices: [
-      { id: "n1", title: "[내일 3강] 북한 바로알기: 북한이탈 청년과의 대화", body: "내일 14:00 시작입니다. 앱의 QR 수강증을 준비해 주세요.", audience: "all", at: DEMO_NOW - 19 * 3_600_000 },
+      { id: "n1", title: "[내일 3강] 북한 바로알기: 북한이탈 청년과의 대화", body: "내일 13:00 시작입니다(12:30부터 접수). 앱의 QR 수강증을 준비해 주세요.", audience: "all", at: DEMO_NOW - 19 * 3_600_000 },
       { id: "n2", title: "[다시보기] 2강 요약 자료 안내", body: "지난 강의 요약 자료가 올라왔어요. 다시보기는 출석으로 인정되지 않아요.", audience: "all", at: DEMO_NOW - 9 * 86_400_000 }
     ],
     questions: [

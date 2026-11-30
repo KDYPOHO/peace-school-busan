@@ -1,6 +1,7 @@
 import qrcode from "qrcode-generator";
 // 한반도 평화학교 앱 (참가자 + 운영진)
-import { APP, LECTURES, VENUE, PASS_COUNT, ONSITE_CAP, DEEP, TEAMS, CRITERIA, REGIONS, DEEP_STATUS } from "./config.js";
+import { APP, LECTURES, VENUE, PASS_COUNT, ONSITE_CAP, DEEP, TEAMS, CRITERIA, REGIONS, DEEP_STATUS, AWARDS, AWARD_NOTE, PRELIM_GROUPS, FINALISTS_PER_GROUP } from "./config.js";
+import { prelimResult, finalResult, awardBoard, prizeTotal, prizeLabel } from "./awards.js";
 import { createBackend, isApprovedProfile, isNative, newRequestId, STAFF_ROLES } from "./backend.js";
 import { countedLectures, deepDeadlineLabel, lectureWindow, onlineOpenAt, scheduledLectures } from "./course.js";
 import { faqAnswer, FAQ_CHIPS } from "./faq.js";
@@ -614,7 +615,7 @@ const VIEWS = {
         const pill = a ? '<span class="pill p-ok">출석</span>' : st === "past" ? '<span class="pill p-bad">결석</span>' : st === "today" ? '<span class="pill p-warn">오늘</span>' : '<span class="pill p-mute">예정</span>';
         return `<div class="li"><div class="dot ${a ? "done" : st === "today" ? "now" : ""}">${l.n}강</div><div class="body"><div class="k">${esc(l.title)}</div><div class="small muted">${fmtDate(l.date)} ${l.start}~${l.end}${localTimeNote(l)}${l.tag ? " · " + l.tag : ""}</div></div>${pill}</div>`;
       }).join("")}</div>
-      <p class="small muted" style="margin:10px 0 0">강연 80분과 라운드 테이블 40분으로 짧고 알차게 진행해요. 결석한 강의는 다시보기로 복습할 수 있지만 출석으로 인정되지는 않아요.</p>
+      <p class="small muted" style="margin:10px 0 0">오후 1시부터 5시까지, 강연 80분과 라운드 테이블 80분에 휴식과 결과 공유를 더해 진행해요. 결석한 강의는 다시보기로 복습할 수 있지만 출석으로 인정되지는 않아요.</p>
     </section>
     <section class="card">
       <div class="row between"><h2 style="margin:0">${esc(DEEP.title)}</h2><span class="pill p-gold">정원 ${DEEP.cap}명 · ${DEEP.teams}팀</span></div>
@@ -703,7 +704,7 @@ const VIEWS = {
       <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn mini" href="${esc(APP.androidApk)}" target="_blank" rel="noopener">안드로이드 APK 받기</a><a class="btn ghost mini" href="${esc(APP.testGuide)}" target="_blank" rel="noopener">설치 방법</a></div>
       <hr style="border:0;border-top:1px solid var(--line, #e5e7eb);margin:14px 0">`}
       <h2>앱 정보</h2>
-      <dl class="kv"><dt>버전</dt><dd>${esc(APP.version)}${isNative ? " (앱)" : " (웹)"}${B.mode === "demo" ? " · 체험 모드" : ""}</dd><dt>운영</dt><dd>${esc(APP.contact)}</dd><dt>계정 ID</dt><dd><code style="font-size:.75rem">${esc(S.user.uid)}</code> <button class="btn ghost mini" id="cpUid">복사</button></dd></dl>
+      <dl class="kv"><dt>버전</dt><dd>${esc(APP.version)}${isNative ? " (앱)" : " (웹)"}${B.mode === "demo" ? " · 체험 모드" : ""}</dd><dt>주관</dt><dd>${esc(APP.org)}</dd><dt>운영 협력</dt><dd>${esc(APP.partner)}</dd><dt>계정 ID</dt><dd><code style="font-size:.75rem">${esc(S.user.uid)}</code> <button class="btn ghost mini" id="cpUid">복사</button></dd></dl>
       <div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn ghost mini" id="pvBtn2"><b>개인정보 처리방침</b></button><button class="btn ghost mini" id="tmBtn2">이용약관</button><button class="btn ghost mini" id="pmBtn2">앱 접근권한</button><button class="btn ghost mini" id="dlBtn">내 정보 내려받기</button><button class="btn ghost mini" id="outBtn">로그아웃</button><button class="btn ghost mini" id="delBtn" style="color:var(--bad)">회원 탈퇴</button></div>
     </section>`;
   },
@@ -863,16 +864,13 @@ const VIEWS = {
     return `
     <section class="card">
       <div class="row between"><h2 style="margin:0">해커톤 심사</h2><div class="chips">${["예선", "본선"].map(r => `<button class="chip" data-round="${r}" aria-pressed="${J.round === r}">${r}</button>`).join("")}</div></div>
-      <p class="small muted" style="margin:6px 0 12px">운영진 계정마다 한 명의 심사위원으로 집계돼요. 점수를 바꾸면 순위가 바로 다시 계산돼요.</p>
-      <label class="f">팀<select id="tSel">${TEAMS.map((t, i) => `<option value="${i}" ${i === J.team ? "selected" : ""}>${esc(t)}${S.scores.some(s => s.team === i && s.judge === S.user.uid) ? " ✓" : ""}</option>`).join("")}</select></label>
+      <p class="small muted" style="margin:6px 0 12px">${J.round === "예선" ? `예선은 ${PRELIM_GROUPS.map(g => g.name).join("·")} ${PRELIM_GROUPS.length}개 조(조별 ${PRELIM_GROUPS[0].teams.length}팀)로 심사하고, 조별 상위 ${FINALISTS_PER_GROUP}팀이 본선에 올라가요.` : `본선은 예선을 통과한 ${PRELIM_GROUPS.length * FINALISTS_PER_GROUP}팀만 심사해요.`} 심사위원 계정마다 한 표로 집계되고, 점수를 바꾸면 순위가 바로 다시 계산돼요.</p>
+      <label class="f">팀<select id="tSel">${judgeTeams().map(i => `<option value="${i}" ${i === J.team ? "selected" : ""}>${esc(TEAMS[i])}${J.round === "예선" && groupOf(i) ? " · " + groupOf(i) : ""}${S.scores.some(s => s.team === i && s.judge === S.user.uid) ? " ✓" : ""}</option>`).join("")}</select></label>
       <div class="form" style="margin-top:14px">${CRITERIA.map((c, ci) => `<div class="slider"><span>${c.k}</span><b class="num" id="sv${ci}">${cur[ci]} / ${c.w}</b><input type="range" min="0" max="${c.w}" value="${cur[ci]}" data-ci="${ci}" aria-label="${c.k}"></div>`).join("")}</div>
       <div class="row between" style="margin-top:10px"><span class="small muted">내 점수 합계</span><b class="num" id="jsum">${cur.reduce((a, b) => a + b, 0)} / 100</b></div>
       <button class="btn block" style="margin-top:10px" id="saveScore">${mine ? "점수 고쳐 저장" : "점수 저장"}</button>
     </section>
-    <section class="card">
-      <div class="row between"><h2 style="margin:0">실시간 순위 · ${J.round}</h2><span class="pill p-ok">자동 집계</span></div>
-      <div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>순위</th><th>팀</th><th class="r">심사</th><th class="r">평균</th></tr></thead><tbody id="rankBody">${rankRows()}</tbody></table></div>
-      <p class="small muted" style="margin:10px 0 0">${J.round === "예선" ? "예선 상위 4팀이 본선에 올라가요." : "본선 결과는 이 표를 발표 화면에 띄우면 돼요."}</p>
+    <section class="card" aria-live="polite"><div id="rankArea">${rankArea()}</div>
     </section>${consoleOutCard()}`;
   }
 };
@@ -891,6 +889,7 @@ function deepCard() {
     <div class="row between"><h2 style="margin:0">${esc(DEEP.title)}</h2><span class="pill p-gold">정원 ${DEEP.cap}명</span></div>
     <p class="small muted" style="margin:6px 0 10px">${esc(DEEP.dates)} · ${deadline ? "지원 마감 " + deepDeadlineLabel(deadline) + " (한국 시간)" : "지원 일정 확인 중"}. 오후 자유시간과 자율 참여 저녁 프로그램으로 여유 있게 진행해요.</p>
     ${action}
+    <details style="margin-top:10px"><summary class="small">시상(안) 보기 · ${AWARDS.length}개 상, 상금 총 ${prizeLabel(prizeTotal())}</summary>${awardsTable()}</details>
   </section>`;
 }
 function deepForm() {
@@ -928,7 +927,7 @@ function certHtml(p, locked) {
     <div class="no">제 ${APP.year}-부산청년-${esc(String(p.no).replace(/^BS\d+-/, ""))} 호</div>
     <h4>수료증</h4>
     <div class="who">성&emsp;&emsp;명 : <span data-noi18n>${esc(p.name)}</span><br>${p.org ? `소&emsp;&emsp;속 : ${esc(p.org)}<br>` : ""}과&emsp;&emsp;정 : 기본과정 (${LECTURES.length}강)</div>
-    <p>위 사람은 ${esc(APP.org)}가 주관한 「${APP.year} ${esc(APP.name)} · ${esc(APP.cohortName)}」 기본과정을 성실히 이수하였기에 이 증서를 수여합니다.</p>
+    <p>위 사람은 ${esc(APP.org)}가 주관하고 ${esc(APP.partner)}가 운영에 협력한 「${APP.year} ${esc(APP.name)} · ${esc(APP.cohortName)}」 기본과정을 성실히 이수하였기에 이 증서를 수여합니다.</p>
     <div class="date">${end[0]}년 ${end[1]}월 ${end[2]}일</div>
     <div class="issuer"><img src="img/symbol.png" alt="">${esc(APP.org)}</div>
   </div>`;
@@ -1006,10 +1005,34 @@ function stats() {
     per
   };
 }
-function rankRows() {
-  const J = S.judge;
-  const rows = TEAMS.map((t, i) => { const sc = S.scores.filter(s => s.team === i); const avg = sc.length ? sc.reduce((a, s) => a + s.crit.reduce((x, y) => x + y, 0), 0) / sc.length : 0; return { t, i, avg, k: sc.length }; }).sort((a, b) => b.avg - a.avg);
-  return rows.map((r, k) => `<tr data-team="${r.i}"><td><span class="rank ${k === 0 && r.k ? "g1" : ""}">${k + 1}</span></td><td>${esc(r.t)}${J.round === "예선" && k < 4 && r.k ? ' <span class="pill p-ok">본선</span>' : ""}</td><td class="r num">${r.k}</td><td class="r num">${r.k ? r.avg.toFixed(1) : "-"}</td></tr>`).join("");
+function allScores() { return [...((S.scoreBy || {}).예선 || []), ...((S.scoreBy || {}).본선 || [])]; }
+function groupOf(i) { const g = PRELIM_GROUPS.find(x => x.teams.includes(i)); return g ? g.name : ""; }
+function judgeTeams() {
+  if (S.judge.round !== "본선") return TEAMS.map((_, i) => i);
+  const f = prelimResult(allScores()).finalists;
+  return f.length ? f : TEAMS.map((_, i) => i);
+}
+function rankTable(rows, mark, caption) {
+  return `<div class="table-wrap" style="margin-top:8px" tabindex="0" role="region" aria-label="${esc(caption)}"><table><caption class="sr-only">${esc(caption)}</caption><thead><tr><th scope="col">순위</th><th scope="col">팀</th><th scope="col" class="r">심사</th><th scope="col" class="r">평균</th></tr></thead><tbody>${rows.map((r, k) => `<tr data-team="${r.i}"><td><span class="rank ${k === 0 && r.k ? "g1" : ""}">${k + 1}</span></td><td>${esc(r.name)}${mark(r, k)}</td><td class="r num">${r.k}</td><td class="r num">${r.k ? r.avg.toFixed(1) : "-"}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function rankArea() {
+  const all = allScores(), pre = prelimResult(all), J = S.judge;
+  let body;
+  if (J.round === "예선") {
+    body = pre.groups.map(g => `<h3 class="sub-h">${esc(g.name)}</h3>${rankTable(g.rows, r => pre.finalists.includes(r.i) ? ' <span class="pill p-ok">본선</span>' : pre.honorable.includes(r.i) ? ' <span class="pill p-gold">장려(안)</span>' : "", `예선 ${g.name} 순위`)}`).join("");
+  } else {
+    const fin = finalResult(all, pre.finalists);
+    body = fin.length ? rankTable(fin, r => r.award ? ` <span class="pill p-gold">${esc(r.award.name)}</span>` : "", "본선 순위") : '<p class="small muted">예선 점수가 모이면 본선 진출 팀이 정해져요.</p>';
+  }
+  const board = awardBoard(all);
+  return `<div class="row between"><h2 style="margin:0">실시간 순위 · ${J.round}</h2><span class="pill p-ok">자동 집계</span></div>${body}
+    <h3 class="sub-h">시상 결과(안)</h3>
+    ${board.length ? `<div class="list small">${board.map(b => `<div class="li"><div class="body"><div class="k">${esc(b.award.name)} · ${esc(b.team)}</div><div class="muted">${esc(b.award.round)} 평균 ${b.avg.toFixed(1)}점 · 상금 ${prizeLabel(b.award.prize)}(안)</div></div></div>`).join("")}</div>` : '<p class="small muted" style="margin:0">본선 점수가 모이면 상별 수상 팀이 자동으로 채워져요.</p>'}
+    <p class="small muted" style="margin:10px 0 0"><span>${esc(AWARD_NOTE)}</span> <span>최종 수상은 심사위원회 의결로 확정해요.</span></p>`;
+}
+function awardsTable() {
+  return `<div class="table-wrap" style="margin-top:8px" tabindex="0" role="region" aria-label="심화과정 시상 체계(안)"><table><caption class="sr-only">심화과정 시상 체계(안)</caption><thead><tr><th scope="col">상</th><th scope="col">대상</th><th scope="col" class="r">상금(팀당)</th></tr></thead><tbody>${AWARDS.map(a => `<tr><td>${esc(a.name)}</td><td>${a.round === "본선" ? `본선 ${a.rank}위` : `예선 우수 ${a.teams}팀`}</td><td class="r num">${prizeLabel(a.prize)}</td></tr>`).join("")}</tbody></table></div>
+    <p class="small muted" style="margin:8px 0 0">${esc(AWARD_NOTE)}</p>`;
 }
 function csvExport() {
   const head = ["수강번호", "이름", "이메일", "출생연도", "지역", "민주평통 소속", "참가 구분", "자문위원 기수", "자문위원 인증", "소속", "연락처", "참여방식", ...LECTURES.map(l => `${l.n}강`), "출석 수", "수료", "심화 지원", "심화 결과", "선택 동의", "사진 동의", "신청일"];
@@ -1517,7 +1540,7 @@ const BIND = {
     }));
   },
   judge() {
-    $$("[data-round]").forEach(b => (b.onclick = () => { S.judge.round = b.dataset.round; restartScores(); render(); }));
+    $$("[data-round]").forEach(b => (b.onclick = () => { S.judge.round = b.dataset.round; S.scores = (S.scoreBy || {})[S.judge.round] || []; const f = S.judge.round === "본선" ? prelimResult(allScores()).finalists : null; if (f && f.length && !f.includes(S.judge.team)) S.judge.team = f[0]; render(); }));
     $("#tSel").onchange = e => { S.judge.team = +e.target.value; render(); };
     const vals = () => $$("[data-ci]").map(r => +r.value);
     $$("[data-ci]").forEach(r => (r.oninput = () => { const ci = +r.dataset.ci; $("#sv" + ci).textContent = r.value + " / " + CRITERIA[ci].w; $("#jsum").textContent = vals().reduce((a, b) => a + b, 0) + " / 100"; }));
@@ -1582,7 +1605,12 @@ function startNotices() {
 }
 function restartScores() {
   if (S._scoreUnsub) S._scoreUnsub();
-  S._scoreUnsub = B.watchScores(S.judge.round, r => { S.scores = r; if (S.tab.a === "judge") { const tb = $("#rankBody"); tb ? (tb.innerHTML = rankRows()) : refresh(); } });
+  S.scoreBy = S.scoreBy || { 예선: [], 본선: [] };
+  const subs = ["예선", "본선"].map(round => B.watchScores(round, r => {
+    S.scoreBy[round] = r; S.scores = S.scoreBy[S.judge.round] || [];
+    if (S.tab.a === "judge") { const tb = $("#rankArea"); tb ? (tb.innerHTML = rankArea()) : refresh(); }
+  }));
+  S._scoreUnsub = () => subs.forEach(u => u && u());
   staffUnsubs.push(() => S._scoreUnsub && S._scoreUnsub());
 }
 function startStaffData() {

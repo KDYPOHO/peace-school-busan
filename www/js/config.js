@@ -8,9 +8,9 @@ export const APP = {
   cohortName: "부산 청년 과정",
   org: "민주평화통일자문회의 사무처",          // 주최·주관 (계획서 v5)
   partner: "민주평화통일자문회의 부산지역회의", // 운영 협력
-  version: "1.8.0",
+  version: "1.9.0",
   year: 2027,
-  privacyVersion: "2027-03",          // 개인정보 처리방침 버전 (바꾸면 재동의 안내)
+  privacyVersion: "2027-04",          // 개인정보 처리방침 버전 (바꾸면 재동의 안내)
   termsVersion: "2027-01",            // 이용약관 버전
   legalEffective: "2027-01-01",       // 처리방침·약관 시행일
   archiveUrl: "https://youtharchive.kr/",
@@ -67,6 +67,16 @@ export const DEEP = {
     { d: "3일차 8. 15.(일)", items: ["09:30 본선 발표·시상 · 청년 평화 선언", "11:30 기념촬영 · 중식", "13:30 부산역 해산"] }
   ]
 };
+// 심화과정 안전 점호(안): 일자별 집결·취침 확인 (선발자만, 미확인자는 운영진이 개별 확인)
+export const ROLLCALLS = [
+  { id: "d1a", day: "2027-08-13", label: "1일차 11:00 부산역 집결" },
+  { id: "d1n", day: "2027-08-13", label: "1일차 취침 점호" },
+  { id: "d2a", day: "2027-08-14", label: "2일차 아침 집결" },
+  { id: "d2n", day: "2027-08-14", label: "2일차 취침 점호" },
+  { id: "d3a", day: "2027-08-15", label: "3일차 아침 집결" }
+];
+export const ROOM_MAX = 20;           // 방 이름 최대 글자 수 (예: "701호")
+export const JUDGE_INVITE_DAYS = 14;  // 외부 심사위원 초대 코드 유효 기간(일)
 export const TEAMS = Array.from({ length: 10 }, (_, i) => `${i + 1}팀`);
 // 심화과정 해커톤 진행 방식 (계획서 v5): 예선 2개 조(각 5팀) → 조별 상위 2팀, 본선 4팀
 export const PRELIM_GROUPS = [{ name: "A조", teams: [0, 1, 2, 3, 4] }, { name: "B조", teams: [5, 6, 7, 8, 9] }];

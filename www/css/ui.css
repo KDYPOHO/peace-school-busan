@@ -154,3 +154,13 @@ button.li:first-child{border-top:0}
 .cert{position:relative}
 .cert-qr{position:absolute;right:14px;top:12px;width:54px;text-align:center;font-size:.55rem;color:#5A6478;background:#fff;padding:3px;border-radius:4px}
 .cert-qr svg{width:100%;height:auto;display:block}
+
+/* 1.9.0 심화 운영: 팀·방 배정 행 */
+.assign-row{align-items:center;gap:8px}
+.assign-row .body{min-width:0}
+.assign-row select,.assign-row input{border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:10px;padding:8px;min-height:44px;font:inherit}
+.assign-row select{flex:0 0 auto;max-width:6.5rem}
+.assign-row input{flex:0 0 4.5rem;width:4.5rem;min-width:0}
+/* 구분 버튼이 많거나 영어로 길어지면 줄을 바꿔 잘리지 않게 */
+.subseg{flex-wrap:wrap}
+.subseg button{flex:1 1 auto;padding:0 10px;white-space:nowrap}

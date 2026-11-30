@@ -213,7 +213,7 @@ const EN = {
   "결석": "Absent",
   "예정": "Upcoming",
   "오후 1시부터 5시까지, 강연 80분과 라운드 테이블 80분에 휴식과 결과 공유를 더해 진행해요. 결석한 강의는 다시보기로 복습할 수 있지만 출석으로 인정되지는 않아요.": "Each session runs 1–5 pm: an 80-minute talk and an 80-minute round table, with breaks and a wrap-up. Replays are available but don't count as attendance.",
-  "팀": "teams",
+  "팀": "Team",
   "개인 QR 수강증": "Personal QR pass",
   "출석용 QR 수강증": "QR pass for check-in",
   "수강번호 복사": "Copy enrollment no.",
@@ -586,6 +586,16 @@ const EN = {
 
 // 숫자나 이름이 들어가는 문구
 const RULES = [
+  [/^예선은 (.+) (\d+)개 조\(조별 (\d+)팀\)로 심사하고, 조별 상위 (\d+)팀이 본선에 올라가요\. 심사위원 계정마다 한 표로 집계되고, 점수를 바꾸면 순위가 바로 다시 계산돼요\.$/, (m, g, n, k, f) => `Preliminaries are judged in ${n} groups (${k} teams each); the top ${f} of each group advance to the final. Each judge account counts as one vote, and rankings update as soon as scores change.`],
+  [/^본선은 예선을 통과한 (\d+)팀만 심사해요\. 심사위원 계정마다 한 표로 집계되고, 점수를 바꾸면 순위가 바로 다시 계산돼요\.$/, "Only the $1 finalist teams are judged in the final. Each judge account counts as one vote, and rankings update as soon as scores change."],
+  [/^예선 ([AB])조 순위$/, "Preliminary group $1 ranking"],
+  [/^본선 (\d)위$/, "Final #$1"],
+  [/^예선 우수 (\d+)팀$/, "Top $1 non-finalists (prelims)"],
+  [/^([\d,]+)만 원$/, (m, n) => `KRW ${(+n.replace(/,/g, "") * 10000).toLocaleString("en-US")}`],
+  [/^시상\(안\) 보기 · (\d+)개 상, 상금 총 ([\d,]+)만 원$/, (m, k, n) => `See awards (draft) · ${k} awards, KRW ${(+n.replace(/,/g, "") * 10000).toLocaleString("en-US")} in prizes`],
+  [/^총 (\d+)팀 · ([\d,]+)만 원$/, (m, k, n) => `${k} teams · KRW ${(+n.replace(/,/g, "") * 10000).toLocaleString("en-US")}`],
+  [/^실시간 순위 · (예선|본선)$/, (m, r) => `Live ranking · ${r === "예선" ? "Preliminary" : "Final"}`],
+  [/^(예선|본선) 평균 ([\d.]+)점 · 상금 ([\d,]+)만 원\(안\)$/, (m, r, avg, n) => `${r === "예선" ? "Preliminary" : "Final"} avg ${avg} · prize KRW ${(+n.replace(/,/g, "") * 10000).toLocaleString("en-US")} (draft)`],
   [/^(.+) 선택$/, "Select $1"],
   [/^(\d+)명 (승인|보류|반려)(.*)$/, (m, n, k, rest) => `${n} ${({ 승인: "approved", 보류: "put on hold", 반려: "declined" })[k]}${rest.replace(/현장 대기 (\d+)명/, "$1 waitlisted").replace(/(\d+)명 실패/, "$1 failed")}`],
   [/^(\d+)명을 승인할까요\?$/, "Approve $1 people?"],
@@ -683,6 +693,30 @@ Object.assign(EN, {
   "· 참가자 탭에서 '자문위원 인증 대기'를 눌러 확인하세요.": "· Review them under 'Pending verification' in Participants.",
   "온라인 출석이 기록돼요. 운영진이 중계 접속 기록과 대조해요.": "online attendance is recorded. Staff check it against the stream log.",
   "민주평통 부산지역회의 사무처": "NUAC Busan Regional Council Secretariat",
+  "민주평화통일자문회의 사무처": "NUAC Secretariat",
+  "민주평통 사무처 (운영 협력: 부산지역회의)": "NUAC Secretariat (with the Busan Regional Council)",
+  "주관": "Organizer",
+  "운영 협력": "Operating partner",
+  "심화과정 시상(안)": "Advanced course awards (draft)",
+  "시상 결과(안)": "Award results (draft)",
+  "장려(안)": "Honorable mention (draft)",
+  "상": "Award",
+  "대상": "For",
+  "상금(팀당)": "Prize (per team)",
+  "의장상": "Chairperson's Award",
+  "통일부장관상": "Minister of Unification Award",
+  "수석부의장상": "Senior Vice Chairperson's Award",
+  "사무처장상": "Secretary-General's Award",
+  "부산지역회의 부의장상 (장려)": "Busan Regional Council Vice Chair's Award (honorable mention)",
+  "A조": "Group A",
+  "B조": "Group B",
+  "본선 순위": "Final ranking",
+  "최종 수상은 심사위원회 의결로 확정해요.": "Final awards are decided by the judging committee.",
+  "심화과정 시상 체계(안)": "Advanced course awards (draft)",
+  "시상과 상금": "Awards and prizes",
+  "본선 점수가 모이면 상별 수상 팀이 자동으로 채워져요.": "Winners fill in automatically once final-round scores are in.",
+  "예선 점수가 모이면 본선 진출 팀이 정해져요.": "Finalists are set once preliminary scores are in.",
+  "시상 명칭·수여 여부·상금은 사무처·통일부 확인 후 확정(안)이며, 상금은 관련 세법에 따라 원천징수 후 지급해요.": "Award names, availability and prizes are drafts pending confirmation by the Secretariat and the Ministry of Unification; prizes are paid after tax withholding.",
   "민주평화통일자문회의 부산지역회의 사무처": "NUAC Busan Regional Council Secretariat",
   "예비 선발": "Waitlist",
   "독창성": "Originality",
@@ -848,7 +882,7 @@ function trRaw(text) {
 }
 
 // 영어로 물어본 질문을 도우미가 알아듣는 한국어 낱말로 바꾼다
-const ASK = [[/attend|check.?in|absence|my record/i, "내출석"], [/advanced|hackathon|august|selection/i, "심화"], [/certificate|pdf|print/i, "수료증"], [/next|when|schedule|date|time/i, "다음강의"], [/complet|requirement|pass/i, "수료조건"], [/miss|absent|replay/i, "결석"], [/online|stream|zoom/i, "온라인"], [/qr|scan/i, "qr"], [/fee|cost|free|price|travel|lodging|meal/i, "참가비"], [/wartime|capital|refugee/i, "피란"], [/un memorial|cemetery/i, "유엔"], [/age|eligib|who can/i, "대상"], [/archive/i, "아카이브"], [/privacy|delete|account/i, "개인정보"], [/party|election|president|candidate/i, "정당"]];
+const ASK = [[/award|prize|winner/i, "상금"], [/attend|check.?in|absence|my record/i, "내출석"], [/advanced|hackathon|august|selection/i, "심화"], [/certificate|pdf|print/i, "수료증"], [/next|when|schedule|date|time/i, "다음강의"], [/complet|requirement|pass/i, "수료조건"], [/miss|absent|replay/i, "결석"], [/online|stream|zoom/i, "온라인"], [/qr|scan/i, "qr"], [/fee|cost|free|price|travel|lodging|meal/i, "참가비"], [/wartime|capital|refugee/i, "피란"], [/un memorial|cemetery/i, "유엔"], [/age|eligib|who can/i, "대상"], [/archive/i, "아카이브"], [/privacy|delete|account/i, "개인정보"], [/party|election|president|candidate/i, "정당"]];
 export function toHelperQuery(q) {
   if (currentLang() !== "en" || /[가-힣]/.test(q)) return q;
   const hit = ASK.find(([re]) => re.test(q));

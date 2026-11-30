@@ -78,6 +78,7 @@ export function privacyHtml() {
 
 <h2>제5조 (개인정보 처리의 위탁)</h2>
 <table class="legal-t"><thead><tr><th>수탁자</th><th>위탁 업무</th></tr></thead><tbody>
+<tr><th scope="row">${esc(APP.partner)}</th><td>운영 협력: 현장 출석 확인, 참가자 안내, 문의 응대 (기관 내부 운영 협력 기관, 사무처와 확정 예정)</td></tr>
 <tr><th scope="row">Google LLC (Firebase)</th><td>회원 인증(로그인), 데이터베이스 저장·운영</td></tr>
 <tr><th scope="row">GitHub, Inc.</th><td>앱 화면 파일 전송(웹 호스팅)</td></tr>
 </tbody></table>

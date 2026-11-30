@@ -272,3 +272,74 @@ test('50번째 좌석 경쟁에서 한 명만 선발되고 취소와 탈퇴는 �
   await assertSucceeds(withdraw.commit());
   assert.equal((await getDoc(doc(staff, 'deepSeats', '50'))).exists(), false);
 });
+
+test('심화 팀·방 배정은 운영진이 선발자에게만 하고 참가자는 본인 것만 본다', async () => {
+  await fixture(async admin => {
+    await setDoc(doc(admin, 'deepApps', 'alice'), { uid: 'alice', status: 'selected', seat: 1 });
+    await setDoc(doc(admin, 'deepApps', 'bob'), { uid: 'bob', status: 'submitted' });
+  });
+  const staff = db('operator-one'), alice = db('alice'), bob = db('bob');
+  const assign = (store, uid, extra = {}) => setDoc(doc(store, 'deepAssign', uid), { team: 2, room: '701호', at: serverTimestamp(), by: 'operator-one', ...extra });
+  await assertSucceeds(assign(staff, 'alice'));
+  await assertFails(assign(staff, 'bob'));
+  await assertFails(assign(staff, 'alice', { team: 10 }));
+  await assertFails(assign(staff, 'alice', { room: 'x'.repeat(21) }));
+  await assertFails(assign(alice, 'alice', { by: 'alice' }));
+  assert.equal((await assertSucceeds(getDoc(doc(alice, 'deepAssign', 'alice')))).data().room, '701호');
+  await assertFails(getDoc(doc(bob, 'deepAssign', 'alice')));
+  await assertFails(getDocs(collection(alice, 'deepAssign')));
+  await assertSucceeds(getDocs(collection(staff, 'deepAssign')));
+  await assertSucceeds(deleteDoc(doc(alice, 'deepAssign', 'alice')));
+});
+
+test('안전 점호는 선발자가 본인만 응답하고 운영진은 다른 선발자를 확인한다', async () => {
+  await fixture(async admin => {
+    await setDoc(doc(admin, 'deepApps', 'alice'), { uid: 'alice', status: 'selected', seat: 1 });
+    await setDoc(doc(admin, 'deepApps', 'bob'), { uid: 'bob', status: 'waitlist' });
+  });
+  const staff = db('operator-one'), alice = db('alice'), bob = db('bob');
+  const self = (store, uid, slot = 'd1a') => setDoc(doc(store, 'rollcall', slot + '_' + uid), { uid, slot, at: serverTimestamp(), method: 'self' });
+  await assertSucceeds(self(alice, 'alice'));
+  await assertFails(self(bob, 'bob'));
+  await assertFails(self(bob, 'alice', 'd1n'));
+  await assertFails(self(alice, 'alice', 'd9a'));
+  await assertFails(setDoc(doc(alice, 'rollcall', 'd2a_alice'), { uid: 'alice', slot: 'd2a', at: serverTimestamp(), method: 'staff', by: 'alice' }));
+  await assertSucceeds(setDoc(doc(staff, 'rollcall', 'd2a_alice'), { uid: 'alice', slot: 'd2a', at: serverTimestamp(), method: 'staff', by: 'operator-one' }));
+  await assertFails(setDoc(doc(staff, 'rollcall', 'd2a_bob'), { uid: 'bob', slot: 'd2a', at: serverTimestamp(), method: 'staff', by: 'operator-one' }));
+  assert.equal((await assertSucceeds(getDocs(query(collection(alice, 'rollcall'), where('uid', '==', 'alice'))))).size, 2);
+  await assertFails(getDocs(collection(alice, 'rollcall')));
+  await assertFails(getDoc(doc(bob, 'rollcall', 'd1a_alice')));
+  await assertSucceeds(getDocs(collection(staff, 'rollcall')));
+  await assertFails(deleteDoc(doc(bob, 'rollcall', 'd1a_alice')));
+  await assertSucceeds(deleteDoc(doc(staff, 'rollcall', 'd1a_alice')));
+});
+
+test('외부 심사위원 초대 코드는 관리자가 만들고 한 번만 심사위원 등록에 쓰인다', async () => {
+  await fixture(async admin => {
+    await setDoc(doc(admin, 'staff', 'plain-staff'), { label: '가상 운영진', role: 'staff' });
+    await setDoc(doc(admin, 'judgeInvites', 'OLDCODE2'), { label: '지난 코드', at: Timestamp.now(), by: 'operator-one', used: false, exp: fromNow(-1) });
+  });
+  const admin = db('operator-one'), code = 'ABCD2345';
+  const invite = (store, extra = {}) => setDoc(doc(store, 'judgeInvites', code), { label: '외부 심사위원 1', at: serverTimestamp(), by: 'operator-one', used: false, exp: fromNow(60 * 24 * 14), ...extra });
+  await assertFails(setDoc(doc(db('plain-staff'), 'judgeInvites', code), { label: 'x', at: serverTimestamp(), by: 'plain-staff', used: false, exp: fromNow(60) }));
+  await assertFails(invite(admin, { exp: fromNow(60 * 24 * 40) }));
+  await assertFails(setDoc(doc(admin, 'judgeInvites', 'abcd0001'), { label: 'x', at: serverTimestamp(), by: 'operator-one', used: false, exp: fromNow(60) }));
+  await assertSucceeds(invite(admin));
+  await assertFails(getDocs(collection(db('judge-a'), 'judgeInvites')));
+  const redeem = (uid, c = code, label = '외부 심사위원 1', role = 'judge') => {
+    const store = db(uid), b = writeBatch(store);
+    b.update(doc(store, 'judgeInvites', c), { used: true, usedBy: uid, usedAt: serverTimestamp() });
+    b.set(doc(store, 'staff', uid), { label, role, invite: c, at: serverTimestamp() });
+    return b.commit();
+  };
+  await assertFails(redeem('judge-a', code, '외부 심사위원 1', 'admin'));
+  await assertFails(redeem('judge-a', code, '다른 이름'));
+  await assertFails(setDoc(doc(db('judge-a'), 'staff', 'judge-a'), { label: '외부 심사위원 1', role: 'judge', invite: code, at: serverTimestamp() }));
+  await assertSucceeds(redeem('judge-a'));
+  assert.equal((await getDoc(doc(db('judge-a'), 'staff', 'judge-a'))).data().role, 'judge');
+  await assertFails(redeem('judge-b'));
+  await assertFails(redeem('judge-c', 'OLDCODE2', '지난 코드'));
+  await assertFails(getDocs(collection(db('judge-a'), 'users')));
+  await assertSucceeds(getDocs(collection(admin, 'judgeInvites')));
+  await assertSucceeds(deleteDoc(doc(admin, 'judgeInvites', code)));
+});

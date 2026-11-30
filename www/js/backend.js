@@ -27,6 +27,12 @@ export function staffRoleOf(record) {
 export const isNative = typeof window !== "undefined" && window.Capacitor?.isNativePlatform?.() === true;
 
 // 수강번호 = 계정 ID 앞 6자리 (보안 규칙이 같은 값만 허용해 남의 번호를 쓸 수 없다)
+// 초대 코드: 헷갈리는 글자(0·O·1·I)를 뺀 8자리
+const INVITE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export function inviteCode() {
+  const r = new Uint8Array(8); crypto.getRandomValues(r);
+  return [...r].map(b => INVITE_CHARS[b % INVITE_CHARS.length]).join("");
+}
 function makeNo(uid) {
   return `BS27-${String(uid || "").slice(0, 6).toUpperCase()}`;
 }
@@ -119,12 +125,12 @@ async function firebaseBackend(settings, emulator) {
             tx.delete(application);
           });
           const snapshots = await Promise.all([
-            ...['attendance', 'questions', 'surveys'].map(name =>
+            ...['attendance', 'questions', 'surveys', 'rollcall'].map(name =>
               F.getDocsFromServer(query(collection(db, name), where('uid', '==', uid)))),
             F.getDocsFromServer(collection(db, 'users', uid, 'inboxReads'))
           ]);
           const refs = snapshots.reduce((refs, snap) => refs.concat(snap.docs.map(item => item.ref)), []);
-          refs.push(doc(db, 'users', uid));
+          refs.push(doc(db, 'deepAssign', uid), doc(db, 'users', uid));
           for (let offset = 0; offset < refs.length; offset += 400) {
             const batch = F.writeBatch(db);
             for (const ref of refs.slice(offset, offset + 400)) batch.delete(ref);
@@ -338,24 +344,61 @@ async function firebaseBackend(settings, emulator) {
       }
     },
     async getCert(no) { const s = await F.getDoc(doc(db, "certs", no)); return s.exists() ? s.data() : null; },
+    // F9 심화 팀 편성·방 배정
+    watchDeepAssign(cb) { return onSnapshot(collection(db, "deepAssign"), s => cb(Object.fromEntries(s.docs.map(d => [d.id, { team: d.data().team, room: d.data().room || "" }]))), () => cb({})); },
+    watchMyAssign(cb) { return onSnapshot(doc(db, "deepAssign", api.user.uid), s => cb(s.exists() ? { team: s.data().team, room: s.data().room || "" } : null), () => cb(null)); },
+    async setDeepAssign(list) {
+      for (let i = 0; i < list.length; i += 400) {
+        const batch = F.writeBatch(db);
+        for (const a of list.slice(i, i + 400)) batch.set(doc(db, "deepAssign", a.uid), { team: a.team, room: a.room, at: ts(), by: api.user.uid });
+        await batch.commit();
+      }
+    },
+    // F10 심화 안전 점호
+    watchRollcall(cb) { return onSnapshot(collection(db, "rollcall"), s => cb(rows(s).map(r => ({ uid: r.uid, slot: r.slot, method: r.method, at: toMs(r.at) }))), () => cb([])); },
+    watchMyRollcall(cb) { return onSnapshot(query(collection(db, "rollcall"), where("uid", "==", api.user.uid)), s => cb(s.docs.map(d => d.data().slot)), () => cb([])); },
+    async rollcallCheck(slot, uid = api.user.uid) {
+      const self = uid === api.user.uid;
+      await setDoc(doc(db, "rollcall", `${slot}_${uid}`), self ? { uid, slot, at: ts(), method: "self" } : { uid, slot, at: ts(), method: "staff", by: api.user.uid });
+    },
+    async rollcallUndo(slot, uid) { await deleteDoc(doc(db, "rollcall", `${slot}_${uid}`)); },
+    // F11 외부 심사위원 초대 코드 (관리자 발급, 1회용)
+    watchJudgeInvites(cb) { return onSnapshot(collection(db, "judgeInvites"), s => cb(rows(s).map(r => ({ code: r.id, label: r.label, used: !!r.used, usedBy: r.usedBy || "", at: toMs(r.at), exp: toMs(r.exp), usedAt: r.usedAt ? toMs(r.usedAt) : 0 })).sort((a, b) => b.at - a.at)), () => cb([])); },
+    async createJudgeInvite(label, days) {
+      const code = inviteCode();
+      await setDoc(doc(db, "judgeInvites", code), { label, at: ts(), by: api.user.uid, used: false, exp: F.Timestamp.fromMillis(Date.now() + days * 86_400_000) });
+      return code;
+    },
+    async deleteJudgeInvite(code) { await deleteDoc(doc(db, "judgeInvites", code)); },
+    async redeemJudgeInvite(code) {
+      ensureOnline();
+      const ref = doc(db, "judgeInvites", code), snap = await F.getDoc(ref);
+      if (!snap.exists()) throw Object.assign(new Error("Invite not found"), { code: "invite-not-found" });
+      const d = snap.data();
+      if (d.used || toMs(d.exp) <= Date.now()) throw Object.assign(new Error("Invite used or expired"), { code: "invite-used" });
+      const batch = F.writeBatch(db);
+      batch.update(ref, { used: true, usedBy: api.user.uid, usedAt: ts() });
+      batch.set(doc(db, "staff", api.user.uid), { label: d.label, role: "judge", invite: code, at: ts() });
+      await batch.commit();
+    },
     // F8 보관 기간 경과 파기 (관리자)
     watchPurgeLog(cb) { return onSnapshot(collection(db, "purgeLog"), s => cb(rows(s).map(r => ({ ...r, at: toMs(r.at) })).sort((a, b) => b.at - a.at)), () => cb([])); },
     async purgeAll(until) {
       const get = name => F.getDocsFromServer(collection(db, name));
-      const [users, att, qs, apps, seats, surveys, certs, links, codes] = await Promise.all(["users", "attendance", "questions", "deepApps", "deepSeats", "surveys", "certs", "lectureLinks", "onlineCodes"].map(get));
+      const [users, att, qs, apps, seats, surveys, certs, links, codes, assign, roll, invites] = await Promise.all(["users", "attendance", "questions", "deepApps", "deepSeats", "surveys", "certs", "lectureLinks", "onlineCodes", "deepAssign", "rollcall", "judgeInvites"].map(get));
       const staff = new Set((await get("staff")).docs.map(d => d.id));
       const refs = [];
       // 심화 좌석과 지원서는 같은 묶음에서 함께 지움(좌석이 먼저 사라져야 지원서 삭제 허용)
-      const seatPairs = [...seats.docs.map(d => d.ref), ...apps.docs.map(d => d.ref)];
+      const seatPairs = [...assign.docs.map(d => d.ref), ...seats.docs.map(d => d.ref), ...apps.docs.map(d => d.ref)];
       for (const u of users.docs) {
         if (staff.has(u.id)) continue; // 운영진 계정 정보는 남김
         const reads = await F.getDocsFromServer(collection(db, "users", u.id, "inboxReads"));
         refs.push(...reads.docs.map(d => d.ref), u.ref);
       }
-      refs.push(...att.docs.map(d => d.ref), ...qs.docs.map(d => d.ref), ...surveys.docs.map(d => d.ref), ...certs.docs.map(d => d.ref), ...links.docs.map(d => d.ref), ...codes.docs.map(d => d.ref));
+      refs.push(...att.docs.map(d => d.ref), ...qs.docs.map(d => d.ref), ...surveys.docs.map(d => d.ref), ...certs.docs.map(d => d.ref), ...links.docs.map(d => d.ref), ...codes.docs.map(d => d.ref), ...roll.docs.map(d => d.ref), ...invites.docs.map(d => d.ref));
       for (let i = 0; i < seatPairs.length; i += 400) { const b = F.writeBatch(db); seatPairs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
       for (let i = 0; i < refs.length; i += 400) { const b = F.writeBatch(db); refs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
-      const counts = { users: users.docs.filter(u => !staff.has(u.id)).length, attendance: att.size, questions: qs.size, deepApps: apps.size, surveys: surveys.size, certs: certs.size };
+      const counts = { users: users.docs.filter(u => !staff.has(u.id)).length, attendance: att.size, questions: qs.size, deepApps: apps.size, surveys: surveys.size, certs: certs.size, rollcall: roll.size };
       await setDoc(doc(collection(db, "purgeLog")), { at: ts(), by: api.user.uid, counts, until });
       return counts;
     }
@@ -397,7 +440,7 @@ function demoBackend({ seeded = false } = {}) {
     async resetPassword() {},
     async signOut() { D.me = null; api.user = null; save(); authCb && authCb(null); },
     accountDeletionMethod() { return 'demo'; },
-    async deleteAccount() { for (const k of Object.keys(D.attendance)) if (D.attendance[k].uid === D.me.uid) delete D.attendance[k]; D.questions = D.questions.filter(q => q.uid !== D.me.uid); if (D.surveys) for (const k of Object.keys(D.surveys)) if (D.surveys[k].uid === D.me.uid) delete D.surveys[k]; delete D.users[D.me.uid]; delete D.deepApps[D.me.uid]; if (D.reads) delete D.reads[D.me.uid]; return api.signOut(); },
+    async deleteAccount() { for (const k of Object.keys(D.attendance)) if (D.attendance[k].uid === D.me.uid) delete D.attendance[k]; D.questions = D.questions.filter(q => q.uid !== D.me.uid); if (D.surveys) for (const k of Object.keys(D.surveys)) if (D.surveys[k].uid === D.me.uid) delete D.surveys[k]; delete D.users[D.me.uid]; delete D.deepApps[D.me.uid]; if (D.assign) delete D.assign[D.me.uid]; if (D.rollcall) for (const k of Object.keys(D.rollcall)) if (D.rollcall[k].uid === D.me.uid) delete D.rollcall[k]; if (D.reads) delete D.reads[D.me.uid]; return api.signOut(); },
     async staffRole() { return staffRoleOf(D.staff[api.user.uid]); },
     async isStaff() { return ["admin", "staff"].includes(await api.staffRole()); },
     async getProfile() { return D.users[api.user.uid] || null; },
@@ -496,12 +539,29 @@ function demoBackend({ seeded = false } = {}) {
     watchCerts(cb) { return sub(() => cb(Object.keys(D.certs || {}))); },
     async issueCerts(list) { D.certs = D.certs || {}; for (const c of list) D.certs[c.no] = { name: c.name, course: c.course, year: c.year, issuedAt: Date.now() }; save(); },
     async getCert(no) { return (D.certs || {})[no] || null; },
+    watchDeepAssign(cb) { return sub(() => cb({ ...(D.assign || {}) })); },
+    watchMyAssign(cb) { return sub(() => cb((D.assign || {})[api.user?.uid] || null)); },
+    async setDeepAssign(list) { D.assign = D.assign || {}; for (const a of list) D.assign[a.uid] = { team: a.team, room: a.room }; save(); },
+    watchRollcall(cb) { return sub(() => cb(Object.values(D.rollcall || {}))); },
+    watchMyRollcall(cb) { return sub(() => cb(Object.values(D.rollcall || {}).filter(r => r.uid === api.user?.uid).map(r => r.slot))); },
+    async rollcallCheck(slot, uid = api.user.uid) { D.rollcall = D.rollcall || {}; D.rollcall[`${slot}_${uid}`] = { uid, slot, at: Date.now(), method: uid === api.user.uid ? "self" : "staff" }; save(); },
+    async rollcallUndo(slot, uid) { if (D.rollcall) delete D.rollcall[`${slot}_${uid}`]; save(); },
+    watchJudgeInvites(cb) { return sub(() => cb(Object.entries(D.invites || {}).map(([code, v]) => ({ code, ...v })).sort((a, b) => b.at - a.at))); },
+    async createJudgeInvite(label, days) { const code = inviteCode(); D.invites = D.invites || {}; D.invites[code] = { label, at: Date.now(), used: false, exp: Date.now() + days * 86_400_000 }; save(); return code; },
+    async deleteJudgeInvite(code) { if (D.invites) delete D.invites[code]; save(); },
+    async redeemJudgeInvite(code) {
+      const d = (D.invites || {})[code];
+      if (!d) throw Object.assign(new Error("Invite not found"), { code: "invite-not-found" });
+      if (d.used || d.exp <= Date.now()) throw Object.assign(new Error("Invite used or expired"), { code: "invite-used" });
+      Object.assign(d, { used: true, usedBy: api.user.uid, usedAt: Date.now() });
+      D.staff[api.user.uid] = { label: d.label, role: "judge", invite: code }; save();
+    },
     watchPurgeLog(cb) { return sub(() => cb([...(D.purgeLog || [])])); },
     async purgeAll(until) {
       const keep = new Set(Object.keys(D.staff));
-      const counts = { users: Object.keys(D.users).filter(u => !keep.has(u)).length, attendance: Object.keys(D.attendance).length, questions: D.questions.length, deepApps: Object.keys(D.deepApps).length, surveys: Object.keys(D.surveys || {}).length, certs: Object.keys(D.certs || {}).length };
+      const counts = { users: Object.keys(D.users).filter(u => !keep.has(u)).length, attendance: Object.keys(D.attendance).length, questions: D.questions.length, deepApps: Object.keys(D.deepApps).length, surveys: Object.keys(D.surveys || {}).length, certs: Object.keys(D.certs || {}).length, rollcall: Object.keys(D.rollcall || {}).length };
       for (const u of Object.keys(D.users)) if (!keep.has(u)) delete D.users[u];
-      Object.assign(D, { attendance: {}, questions: [], deepApps: {}, surveys: {}, certs: {}, links: {}, onlineCodes: {}, reads: {} });
+      Object.assign(D, { attendance: {}, questions: [], deepApps: {}, surveys: {}, certs: {}, links: {}, onlineCodes: {}, reads: {}, assign: {}, rollcall: {}, invites: {} });
       D.purgeLog = [{ at: Date.now(), by: api.user.uid, counts, until }, ...(D.purgeLog || [])]; save();
       return counts;
     }

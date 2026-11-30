@@ -1,6 +1,6 @@
 import qrcode from "qrcode-generator";
 // 한반도 평화학교 앱 (참가자 + 운영진)
-import { APP, LECTURES, VENUE, PASS_COUNT, ONSITE_CAP, DEEP, TEAMS, CRITERIA, REGIONS, DEEP_STATUS, AWARDS, AWARD_NOTE, PRELIM_GROUPS, FINALISTS_PER_GROUP, LECTURE_FLOW, LECTURE_BRING, LECTURER_NOTE, SURVEY_QUESTIONS, SURVEY_SCALE, RETENTION_UNTIL } from "./config.js";
+import { APP, LECTURES, VENUE, PASS_COUNT, ONSITE_CAP, DEEP, TEAMS, CRITERIA, REGIONS, DEEP_STATUS, AWARDS, AWARD_NOTE, PRELIM_GROUPS, FINALISTS_PER_GROUP, LECTURE_FLOW, LECTURE_BRING, LECTURER_NOTE, SURVEY_QUESTIONS, SURVEY_SCALE, RETENTION_UNTIL, ROLLCALLS, ROOM_MAX, JUDGE_INVITE_DAYS } from "./config.js";
 import { prelimResult, finalResult, awardBoard, prizeTotal, prizeLabel } from "./awards.js";
 import { createBackend, isApprovedProfile, isNative, newRequestId, STAFF_ROLES } from "./backend.js";
 import { countedLectures, deepDeadlineLabel, lectureWindow, onlineOpenAt, scheduledLectures } from "./course.js";
@@ -22,6 +22,8 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const deletionPage = !isNative && new URLSearchParams(location.search).get('account') === 'delete';
 // 수료증 진위 확인 주소(?verify=BS27-XXXXXX): 로그인 없이 발급 여부만 보여 줌
+// 외부 심사위원 초대 주소(?judge=코드): 로그인 뒤 코드 입력 창을 미리 채워 엶
+let judgeInviteParam = isNative ? "" : String(new URLSearchParams(location.search).get('judge') || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 const verifyNo = isNative ? "" : String(new URLSearchParams(location.search).get('verify') || "").trim().toUpperCase();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -143,7 +145,7 @@ const S = {
   user: null, profile: null, staff: false, role: "p",
   lectures: scheduledLectures(),
   tab: { p: "home", a: "dash" },
-  myAtt: [], notices: [], deepApp: null, myQs: [], reads: new Set(), inboxError: false, links: {}, mySurveys: [], myCert: null, surveys: [], certs: [], purgeLog: [],
+  myAtt: [], notices: [], deepApp: null, myQs: [], reads: new Set(), inboxError: false, links: {}, mySurveys: [], myCert: null, surveys: [], certs: [], purgeLog: [], assign: {}, myAssign: null, rollcall: [], myRoll: [], invites: [],
   users: [], pendingApprovals: [], allAtt: [], deepApps: [], questions: [], scores: [], staffList: [],
   myQuestionsError: false, staffQuestionsError: false, helpDraft: "", helpSending: false, answerDrafts: {}, answerErrors: {}, answerSending: new Set(), helpFilter: "open", helpLimit: 25,
   judge: { round: "예선", team: 0 }, scanLecture: null, chat: [], authMode: "login", onboardStep: 0, draft: {}
@@ -167,7 +169,7 @@ const TABS = {
 };
 const JUDGE_TABS = [["judge", "심사", "award"]];
 // 운영진 '과정' 탭 안의 구분: 심화 선발 · 해커톤 심사 · 운영진 설정
-const COURSE_SUBS = () => [["lec", "강의"], ["deep", "심화 선발"], ["judge", "해커톤 심사"], ["staffs", "운영 설정"]];
+const COURSE_SUBS = () => [["lec", "강의"], ["deep", "심화 선발"], ["deepops", "심화 운영"], ["judge", "해커톤 심사"], ["staffs", "운영 설정"]];
 // 심사위원은 심사 탭만 (참가자 개인정보 화면 없음)
 const tabList = () => S.role === "a" && !S.staff ? JUDGE_TABS : TABS[S.role];
 const viewKey = () => S.role === "a" && S.tab.a === "course" ? (S.courseSub || "lec") : S.tab[S.role];
@@ -496,10 +498,13 @@ function renderOnboard() {
   $("#root").innerHTML = `<div class="auth" style="justify-content:flex-start">
     <div class="logo"><div class="tile"><img src="img/symbol.png" alt=""></div><b>수강 신청</b><span>${esc(APP.year)} ${esc(APP.cohortName)} 기본과정</span></div>
     <div id="view" style="display:flex;flex-direction:column;gap:14px">${onboardCard()}</div>
+    <button class="btn ghost mini" id="obJudge" style="align-self:center">심사위원 초대 코드가 있어요</button>
     <button class="btn ghost mini" id="obOut" style="align-self:center">다른 계정으로 로그인</button>
     <button class="btn ghost mini" id="obDelete" style="align-self:center">계정 삭제</button>
   </div>`;
   $("#obOut").onclick = () => B.signOut();
+  $("#obJudge").onclick = () => judgeInviteSheet();
+  if (judgeInviteParam) { const c = judgeInviteParam; judgeInviteParam = ""; judgeInviteSheet(c); }
   $("#obDelete").onclick = accountRemovalSheet;
   bindOnboard();
 }
@@ -933,7 +938,16 @@ const VIEWS = {
       ${last ? `<p class="small" style="margin:0 0 10px">최근 파기: ${fmtTime(last.at)} · 참가자 ${last.counts?.users ?? 0}명, 출결 ${last.counts?.attendance ?? 0}건</p>` : ""}
       <button class="btn danger block" type="button" id="purgeBtn" ${isAdmin() && daysLeft <= 0 ? "" : "disabled"}>${isAdmin() ? (daysLeft > 0 ? "보관 기한 전에는 파기할 수 없어요" : "보관 기간 지난 자료 파기") : "파기는 관리자만 할 수 있어요"}</button>
     </section>`;
-    return certCard + purgeCard + VIEWS._staffList();
+    const inv = S.invites || [], now = Date.now();
+    const invState = i => i.used ? ["p-ok", "사용됨"] : i.exp <= now ? ["p-mute", "만료"] : ["p-gold", `${fmtDate(new Date(i.exp + 9 * 3600000).toISOString().slice(0, 10))}까지`];
+    const inviteCard = isAdmin() ? `<section class="card">
+      ${cardH("외부 심사위원 초대", `<span class="small muted">${inv.filter(i => !i.used && i.exp > now).length}개 사용 가능</span>`)}
+      <p class="small muted" style="margin:0 0 10px">심사위원이 앱에 가입한 뒤 이 1회용 코드를 넣으면 심사 화면만 열려요(참가자 정보 열람 불가). 코드는 ${JUDGE_INVITE_DAYS}일 동안 쓸 수 있어요.</p>
+      <form class="composer" id="inviteForm"><input id="inviteLabel" maxlength="40" required placeholder="표시 이름 (예: 외부 심사위원 1)" aria-label="심사위원 표시 이름"><button class="btn" type="submit">코드 만들기</button></form>
+      <p class="small muted" style="margin:6px 0 0">표시 이름은 운영진 명단에 보여요. 실명 대신 직함이나 번호를 권해요.</p>
+      ${inv.length ? `<div class="list small" style="margin-top:8px">${inv.map(i => { const [c, l] = invState(i); return `<div class="li"><div class="body"><div class="k"><span data-noi18n>${esc(i.label)}</span> <span class="pill ${c}">${l}</span></div><div class="num" style="letter-spacing:.12em">${esc(i.code)}</div></div>${!i.used && i.exp > now ? `<button class="btn ghost mini" type="button" data-inv-copy="${esc(i.code)}">링크 복사</button>` : ""}<button class="btn ghost mini" type="button" data-inv-del="${esc(i.code)}">삭제</button></div>`; }).join("")}</div>` : ""}
+    </section>` : "";
+    return certCard + purgeCard + inviteCard + VIEWS._staffList();
   },
   _staffList() {
     return `
@@ -941,7 +955,7 @@ const VIEWS = {
       ${cardH("운영진", `<span class="small muted">${S.staffList.length}명</span>`)}
       <div class="list small">${S.staffList.map(s => { const u = S.users.find(x => x.uid === s.id), r = s.role || "admin"; return `<div class="li"><div class="body"><div class="k">${esc(s.label || (u && u.name) || "운영진")} <span class="pill ${r === "admin" ? "p-gold" : r === "judge" ? "p-mute" : "p-ok"}">${STAFF_ROLES[r] || "운영진"}</span></div><div class="muted" style="font-size:.72rem;overflow-wrap:anywhere">${esc(s.id)}</div></div>${s.id === S.user.uid ? '<span class="pill p-mute">나</span>' : isAdmin() ? `<select data-staff-role="${esc(s.id)}" aria-label="역할 바꾸기" style="padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--surface)">${Object.entries(STAFF_ROLES).map(([k, l]) => `<option value="${k}" ${k === r ? "selected" : ""}>${l}</option>`).join("")}</select><button class="btn ghost mini" data-unstaff="${esc(s.id)}">해제</button>` : ""}</div>`; }).join("")}</div>
       <p class="small muted" style="margin:10px 0 0">관리자: 운영진 지정·해제와 모든 업무 · 운영진: 출석·공지·문의·선발·심사 · 심사위원: 심사 화면만 (참가자 정보 열람 불가)</p>
-      ${isAdmin() ? `<p class="small muted" style="margin:6px 0 0">새 운영진은 그 사람이 앱에 먼저 가입한 뒤, 참가자 탭에서 이름을 눌러 지정해요. 외부 심사위원처럼 가입서를 안 쓴 사람은 계정 ID로 추가해요.</p>
+      ${isAdmin() ? `<p class="small muted" style="margin:6px 0 0">새 운영진은 그 사람이 앱에 먼저 가입한 뒤, 참가자 탭에서 이름을 눌러 지정해요. 외부 심사위원은 위 초대 코드를 쓰고, 그 밖에 가입서를 안 쓴 사람은 계정 ID로 추가해요.</p>
       <form class="composer" id="staffForm" style="margin-top:8px"><input id="staffUid" placeholder="계정 ID 붙여넣기" aria-label="운영진 계정 ID"><select id="staffRole" aria-label="역할" style="padding:6px 8px;border-radius:10px;border:1px solid var(--line);background:var(--surface)"><option value="judge">심사위원</option><option value="staff">운영진</option><option value="admin">관리자</option></select><button class="btn" type="submit">추가</button></form>` : '<p class="small muted" style="margin:6px 0 0">운영진 지정·해제는 관리자만 할 수 있어요.</p>'}
     </section>`;
   },
@@ -1052,6 +1066,32 @@ const VIEWS = {
       </div></div>`).join("") || empty("file", "아직 지원서가 없어요", "수료 요건을 채운 참가자가 지원하면 여기에 보여요.")}</div>
     </section>`;
   },
+  deepops() {
+    const sel = S.deepApps.filter(a => a.status === "selected").map(a => ({ ...a, u: S.users.find(x => x.uid === a.uid) || {}, as: S.assign[a.uid] || null }))
+      .sort((x, y) => (x.as?.team ?? 99) - (y.as?.team ?? 99) || String(x.u.name || "").localeCompare(String(y.u.name || ""), "ko"));
+    const slot = ROLLCALLS.find(r => r.id === S.rollSlot) || rollToday()[0] || ROLLCALLS[0];
+    S.rollSlot = slot.id;
+    const done = new Map(S.rollcall.filter(r => r.slot === slot.id).map(r => [r.uid, r]));
+    const missing = sel.filter(a => !done.has(a.uid)), here = sel.filter(a => done.has(a.uid));
+    const perTeam = TEAMS.map((_, i) => sel.filter(a => a.as?.team === i).length), unassigned = sel.filter(a => !a.as || a.as.team < 0).length;
+    const rollRow = (a, ok) => { const r = done.get(a.uid); return `<div class="li"><div class="body"><div class="k"><span data-noi18n>${esc(a.u.name || "탈퇴한 참가자")}</span> <span class="small muted" style="font-weight:400">${esc(teamLabel(a.as?.team))}${a.as?.room ? " · " + esc(a.as.room) : ""}</span></div><div class="muted">${ok ? `${fmtTime(r.at)} · ${r.method === "self" ? "본인 응답" : "운영진 확인"}` : "미확인"}</div></div>${ok ? `<button class="btn ghost mini" type="button" data-roll-undo="${esc(a.uid)}">취소</button>` : `<button class="btn mini" type="button" data-roll-mark="${esc(a.uid)}">확인</button>`}</div>`; };
+    return `
+    <section class="card">
+      ${cardH("안전 점호", `<span class="pill ${!sel.length ? "p-mute" : missing.length ? "p-bad" : "p-ok"} num">${here.length} / ${sel.length}명</span>`)}
+      <select id="rollSlot" class="search" aria-label="점호 고르기">${ROLLCALLS.map(r => `<option value="${r.id}" ${r.id === slot.id ? "selected" : ""}>${esc(r.label)} (${fmtDate(r.day)})</option>`).join("")}</select>
+      <p class="small muted" style="margin:8px 0 0">선발자가 앱에서 '여기 있어요'를 누르거나 운영진이 직접 확인해요. 미확인자는 팀 담당 운영진이 참가자 상세의 연락처로 바로 확인하고, 연락이 닿지 않으면 안전관리 계획의 비상 연락 절차를 따라요.</p>
+    </section>
+    <section class="card" style="padding-top:6px">
+      ${sel.length ? `${missing.length ? `<h3 class="small" style="margin:10px 0 4px;color:var(--bad)">미확인 ${missing.length}명</h3><div class="list small">${missing.map(a => rollRow(a, false)).join("")}</div>` : ""}${here.length ? `<h3 class="small muted" style="margin:12px 0 4px">확인 ${here.length}명</h3><div class="list small">${here.map(a => rollRow(a, true)).join("")}</div>` : ""}` : empty("users", "아직 선발자가 없어요", "심화 선발에서 선발하면 점호 명단이 생겨요.")}
+    </section>
+    <section class="card">
+      ${cardH("팀 편성·방 배정", `<span class="small muted num">미배정 ${unassigned}명</span>`)}
+      <p class="small muted" style="margin:0 0 10px">해커톤 ${TEAMS.length}팀으로 나누고 숙소 방을 적어요. 참가자는 본인 팀과 방만 볼 수 있어요. 자동 편성은 같은 지역 참가자가 한 팀에 몰리지 않게 나눠요(방은 직접 입력).</p>
+      ${sel.length ? `<p class="chips" style="margin:0">${TEAMS.map((t, i) => `<span class="chip">${esc(t)} <b class="num">${perTeam[i]}</b></span>`).join("")}</p>
+      <button class="btn ghost block" type="button" id="autoTeams" style="margin-top:10px">자동 팀 편성 (${sel.length}명)</button>
+      <div class="list small" style="margin-top:8px">${sel.map(a => `<div class="li assign-row"><div class="body"><div class="k"><span data-noi18n>${esc(a.u.name || "탈퇴한 참가자")}</span> <span class="small muted" style="font-weight:400">${esc(a.u.region || "")}</span></div></div><select data-as-team="${esc(a.uid)}" aria-label="${esc(a.u.name || "")} 팀"><option value="-1">미배정</option>${TEAMS.map((t, i) => `<option value="${i}" ${a.as?.team === i ? "selected" : ""}>${esc(t)}</option>`).join("")}</select><input data-as-room="${esc(a.uid)}" maxlength="${ROOM_MAX}" value="${esc(a.as?.room || "")}" placeholder="방" aria-label="${esc(a.u.name || "")} 방"></div>`).join("")}</div>` : empty("users", "아직 선발자가 없어요", "선발이 끝나면 팀과 방을 배정할 수 있어요.")}
+    </section>`;
+  },
   judge() {
     const J = S.judge, mine = S.scores.find(s => s.team === J.team && s.judge === S.user.uid);
     const cur = mine ? mine.crit : CRITERIA.map(c => Math.round(c.w * .7));
@@ -1082,12 +1122,52 @@ function peopleList(rows, q, f) {
     </section>`;
 }
 
+// F11 외부 심사위원 초대 코드 입력 (가입서 없이 심사 화면만 열림)
+function judgeInviteSheet(prefill = "") {
+  sheet(`<h2 style="margin:0 0 4px;font-size:1.05rem">심사위원 초대 코드</h2><p class="small muted" style="margin:0 0 12px">운영진에게 받은 8자리 코드를 넣으면 해커톤 심사 화면만 열려요. 참가자 신청서는 쓰지 않아도 되고, 참가자 개인정보는 볼 수 없어요.</p>
+  <form class="form" id="jiForm"><label class="f">초대 코드<input id="jiCode" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(prefill)}" required class="num" style="letter-spacing:.2em"></label><p class="err" id="jiErr" role="alert"></p><button class="btn" type="submit" id="jiBtn">심사위원으로 들어가기</button></form>`);
+  $("#jiForm").onsubmit = async e => {
+    e.preventDefault();
+    const code = $("#jiCode").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, ""), err = m => ($("#jiErr").textContent = m), btn = $("#jiBtn");
+    if (!/^[A-HJ-NP-Z2-9]{8}$/.test(code)) return err("코드 8자리를 확인해 주세요.");
+    btn.disabled = true; btn.textContent = "확인 중…";
+    try { await B.redeemJudgeInvite(code); closeSheet(); toast("심사위원으로 등록됐어요"); void onSignedIn(S.user); }
+    catch (e2) { err(e2.code === "invite-not-found" ? "없는 코드예요. 운영진에게 다시 확인해 주세요." : e2.code === "invite-used" ? "이미 쓰였거나 기간이 지난 코드예요. 새 코드를 받아 주세요." : "등록하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요."); btn.disabled = false; btn.textContent = "심사위원으로 들어가기"; }
+  };
+}
+// F10 점호: 오늘 날짜의 점호(심화 기간에만 참가자 응답 버튼)
+const rollToday = () => ROLLCALLS.filter(r => r.day === todayStr());
+const teamLabel = t => Number.isInteger(t) && t >= 0 ? TEAMS[t] : "미배정";
+function myDeepOps() {
+  const a = S.myAssign, today = rollToday();
+  const assign = `<div class="row between" style="margin-top:10px"><span class="small muted">내 팀 · 방</span><b>${a ? `${esc(teamLabel(a.team))} · ${esc(a.room || "방 배정 전")}` : "배정 준비 중"}</b></div>`;
+  const roll = today.length ? `<div class="list small" style="margin-top:8px">${today.map(r => { const done = S.myRoll.includes(r.id); return `<div class="li"><div class="body"><div class="k">${esc(r.label)}</div><div class="muted">${done ? "응답 완료" : "현장에 있으면 눌러 주세요"}</div></div>${done ? '<span class="pill p-ok">확인</span>' : `<button class="btn mini" type="button" data-roll-self="${r.id}">여기 있어요</button>`}</div>`; }).join("")}</div>` : "";
+  return assign + roll;
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest?.("[data-roll-self]"); if (!b) return;
+  b.disabled = true;
+  try { await B.rollcallCheck(b.dataset.rollSelf); toast("점호에 응답했어요"); } catch (e2) { b.disabled = false; toast("응답하지 못했어요. 운영진에게 알려 주세요."); }
+});
+// F9 자동 팀 편성: 지역·소속이 한 팀에 몰리지 않도록 지역별로 묶어 돌아가며 배정
+function autoTeams(uids) {
+  const byRegion = {};
+  uids.forEach(uid => { const u = S.users.find(x => x.uid === uid) || {}; (byRegion[u.region || "기타"] ||= []).push(uid); });
+  const order = Object.values(byRegion).sort((x, y) => y.length - x.length).flat();
+  return order.map((uid, i) => ({ uid, team: i % TEAMS.length }));
+}
+const inviteUrl = code => APP.verifyUrl.replace("?verify=", "?judge=") + encodeURIComponent(code);
+function inviteShare(code, label) {
+  const text = `한반도 평화학교 해커톤 심사위원 초대\n1) 앱 또는 누리집에서 회원가입\n2) '심사위원 초대 코드가 있어요'에 코드 입력: ${code}\n누리집 바로가기: ${inviteUrl(code)}\n(${JUDGE_INVITE_DAYS}일 안에 한 번만 쓸 수 있어요)`;
+  sheet(`<h2 style="margin:0 0 4px;font-size:1.05rem">초대 코드</h2><p class="small muted" style="margin:0 0 10px"><span data-noi18n>${esc(label)}</span> · 1회용</p><p class="num" style="font-size:1.6rem;letter-spacing:.18em;text-align:center;margin:6px 0 12px">${esc(code)}</p><textarea id="invText" rows="5" readonly aria-label="안내 문구" style="width:100%;font-size:.8rem">${esc(text)}</textarea><button class="btn block" type="button" id="invCopy" style="margin-top:8px">안내 문구 복사</button><p class="small muted" style="margin:8px 0 0">문자·메일로 심사위원 본인에게만 보내 주세요.</p>`);
+  $("#invCopy").onclick = () => copyText(text, "복사했어요", $("#invText"));
+}
 function deepCard() {
   const att = myAttended(), elig = att.length >= PASS_COUNT, a = S.deepApp;
   const deadline = S.deepDeadline;
   const closed = !deadline || Date.now() >= deadline;
   let action;
-  if (a) action = `<div class="row between"><span class="pill ${a.status === "selected" ? "p-ok" : a.status === "rejected" ? "p-bad" : a.status === "waitlist" ? "p-warn" : "p-mute"}">${DEEP_STATUS[a.status] || "검토 중"}</span>${a.status === "submitted" && !closed ? '<button class="btn ghost mini" id="editDeep">지원서 고치기</button>' : ""}</div>${a.status === "selected" ? '<p class="small" style="margin:8px 0 0">축하해요! 세부 일정과 준비물은 공지로 안내해 드려요.</p>' : ""}`;
+  if (a) action = `<div class="row between"><span class="pill ${a.status === "selected" ? "p-ok" : a.status === "rejected" ? "p-bad" : a.status === "waitlist" ? "p-warn" : "p-mute"}">${DEEP_STATUS[a.status] || "검토 중"}</span>${a.status === "submitted" && !closed ? '<button class="btn ghost mini" id="editDeep">지원서 고치기</button>' : ""}</div>${a.status === "selected" ? '<p class="small" style="margin:8px 0 0">축하해요! 세부 일정과 준비물은 공지로 안내해 드려요.</p>' + myDeepOps() : ""}`;
   else if (!deadline) action = '<button class="btn block" disabled>지원 일정 확인 중</button>';
   else if (closed) action = '<button class="btn block" disabled>지원이 마감됐어요</button>';
   else if (elig) action = '<button class="btn gold block" id="applyBtn">심화과정 지원하기</button>';
@@ -1622,6 +1702,17 @@ const BIND = {
     }));
   },
   staffs() {
+    const invf = $("#inviteForm");
+    if (invf) invf.onsubmit = async e => {
+      e.preventDefault(); const label = $("#inviteLabel").value.trim();
+      if (!label) return;
+      try { const code = await B.createJudgeInvite(label, JUDGE_INVITE_DAYS); $("#inviteLabel").value = ""; inviteShare(code, label); } catch (e2) { toast("코드를 만들지 못했어요"); }
+    };
+    $$("[data-inv-copy]").forEach(b => (b.onclick = () => { const i = (S.invites || []).find(x => x.code === b.dataset.invCopy); inviteShare(b.dataset.invCopy, i?.label || ""); }));
+    $$("[data-inv-del]").forEach(b => (b.onclick = async () => {
+      if (!(await confirmSheet("이 초대 코드를 지울까요?", "아직 쓰지 않은 코드는 더 이상 쓸 수 없게 돼요. 이미 등록된 심사위원은 운영진 명단에서 해제해 주세요.", "지우기", true))) return;
+      try { await B.deleteJudgeInvite(b.dataset.invDel); toast("지웠어요"); } catch (e) { toast("지우지 못했어요"); }
+    }));
     const ic1 = $("#issueCerts");
     if (ic1) ic1.onclick = async () => {
       const issuedSet = new Set(S.certs || []);
@@ -1813,6 +1904,23 @@ const BIND = {
       try { await B.setDeepStatus(uid, st); } catch (e) { toast("바꾸지 못했어요"); }
     }));
   },
+  deepops() {
+    const rs = $("#rollSlot"); if (rs) rs.onchange = e => { S.rollSlot = e.target.value; render(); };
+    $$("[data-roll-mark]").forEach(b => (b.onclick = async () => { b.disabled = true; try { await B.rollcallCheck(S.rollSlot, b.dataset.rollMark); } catch (e) { b.disabled = false; toast("확인하지 못했어요"); } }));
+    $$("[data-roll-undo]").forEach(b => (b.onclick = async () => { b.disabled = true; try { await B.rollcallUndo(S.rollSlot, b.dataset.rollUndo); } catch (e) { b.disabled = false; toast("취소하지 못했어요"); } }));
+    const save = async uid => {
+      const team = +$(`[data-as-team="${uid}"]`).value, room = $(`[data-as-room="${uid}"]`).value.trim().slice(0, ROOM_MAX);
+      try { await B.setDeepAssign([{ uid, team, room }]); toast("배정을 저장했어요"); } catch (e) { toast("저장하지 못했어요"); }
+    };
+    $$("[data-as-team]").forEach(el => (el.onchange = () => save(el.dataset.asTeam)));
+    $$("[data-as-room]").forEach(el => (el.onchange = () => save(el.dataset.asRoom)));
+    const at = $("#autoTeams");
+    if (at) at.onclick = async () => {
+      const sel = S.deepApps.filter(a => a.status === "selected").map(a => a.uid);
+      if (!(await confirmSheet("자동으로 팀을 나눌까요?", `선발자 ${sel.length}명을 ${TEAMS.length}팀으로 다시 나눠요. 지금 팀 배정은 바뀌고, 방은 그대로 둬요.`, "자동 편성"))) return;
+      try { await B.setDeepAssign(autoTeams(sel).map(x => ({ ...x, room: S.assign[x.uid]?.room || "" }))); toast("팀을 나눴어요"); } catch (e) { toast("편성하지 못했어요"); }
+    };
+  },
   judge() {
     $$("[data-round]").forEach(b => (b.onclick = () => { S.judge.round = b.dataset.round; S.scores = (S.scoreBy || {})[S.judge.round] || []; const f = S.judge.round === "본선" ? prelimResult(allScores()).finalists : null; if (f && f.length && !f.includes(S.judge.team)) S.judge.team = f[0]; render(); }));
     $("#tSel").onchange = e => { S.judge.team = +e.target.value; render(); };
@@ -1907,6 +2015,9 @@ function startStaffData() {
   staffUnsubs.push(B.watchSurveys(r => { S.surveys = r; refresh(); }));
   staffUnsubs.push(B.watchCerts(r => { S.certs = r; refresh(); }));
   staffUnsubs.push(B.watchPurgeLog(r => { S.purgeLog = r; refresh(); }));
+  staffUnsubs.push(B.watchDeepAssign(r => { S.assign = r; refresh(); }));
+  staffUnsubs.push(B.watchRollcall(r => { S.rollcall = r; refresh(); }));
+  if (isAdmin()) staffUnsubs.push(B.watchJudgeInvites(r => { S.invites = r; refresh(); }));
   staffUnsubs.push(B.watchOnlineCodes(r => { S.onlineCodes = r; S.onlineCodesError = false; refresh(); }, () => { S.onlineCodesError = true; refresh(); }));
   restartScores();
 }
@@ -1989,6 +2100,8 @@ function startProfileData() {
     }));
     unsubs.push(B.watchLectureLinks(r => { S.links = r; refresh(); }, () => {}));
     unsubs.push(B.watchMySurveys(r => { S.mySurveys = r; refresh(); }));
+    unsubs.push(B.watchMyAssign(r => { S.myAssign = r; refresh(); }));
+    unsubs.push(B.watchMyRollcall(r => { S.myRoll = r; refresh(); }));
     if (S.profile?.no) B.getCert(S.profile.no).then(c => { S.myCert = c; refresh(); }).catch(() => {});
     unsubs.push(B.watchMyDeepApp(app => {
       const changed = (app?.status === "selected") !== (S.deepApp?.status === "selected");
@@ -2071,7 +2184,7 @@ async function boot() {
     closeSheet(); stopAll(); stopScanner(); prevAttCount = null;
     Object.assign(S, {
       user: null, profile: null, staff: false, lectures: scheduledLectures(), deepDeadline: null, onlineStatus: "", onlineSending: false,
-      myAtt: [], notices: [], deepApp: null, myQs: [], reads: new Set(), inboxError: false, noticesError: false, links: {}, mySurveys: [], myCert: null, surveys: [], certs: [], purgeLog: [],
+      myAtt: [], notices: [], deepApp: null, myQs: [], reads: new Set(), inboxError: false, noticesError: false, links: {}, mySurveys: [], myCert: null, surveys: [], certs: [], purgeLog: [], assign: {}, myAssign: null, rollcall: [], myRoll: [], invites: [],
       users: [], pendingApprovals: [], allAtt: [], deepApps: [], questions: [], scores: [], staffList: [], chat: [], scanLecture: null,
       myQuestionsError: false, staffQuestionsError: false, helpDraft: "", helpRequest: null, helpSending: false,
       answerDrafts: {}, answerErrors: {}, answerSending: new Set(), helpFilter: "open", helpLimit: 25

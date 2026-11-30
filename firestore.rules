@@ -43,7 +43,40 @@ service cloud.firestore {
       allow create, update: if isAdmin()
         && request.resource.data.get('role', 'staff') in ['admin', 'staff', 'judge']
         && (!exists(/databases/$(database)/documents/users/$(uid)) || approvedParticipant(uid));
+      // 외부 심사위원: 관리자가 만든 1회용 초대 코드로 본인을 심사위원으로만 등록
+      allow create: if signedIn() && uid == me()
+        && request.resource.data.keys().hasOnly(['label', 'role', 'invite', 'at'])
+        && request.resource.data.role == 'judge'
+        && request.resource.data.invite is string && request.resource.data.invite.matches('^[A-HJ-NP-Z2-9]{8}$')
+        && exists(invitePath(request.resource.data.invite))
+        && get(invitePath(request.resource.data.invite)).data.used == false
+        && request.time < get(invitePath(request.resource.data.invite)).data.exp
+        && request.resource.data.label == get(invitePath(request.resource.data.invite)).data.label
+        && getAfter(invitePath(request.resource.data.invite)).data.get('usedBy', '') == me()
+        && request.resource.data.at == request.time;
       allow delete: if isAdmin() && uid != me();
+    }
+    function invitePath(code) {
+      return /databases/$(database)/documents/judgeInvites/$(code);
+    }
+    // 외부 심사위원 초대 코드 (1회용, 유효 기간 있음). 코드를 아는 로그인 사용자만 한 건 조회
+    match /judgeInvites/{code} {
+      allow get: if signedIn();
+      allow list: if isAdmin();
+      allow create: if isAdmin() && code.matches('^[A-HJ-NP-Z2-9]{8}$')
+        && request.resource.data.keys().hasOnly(['label', 'at', 'by', 'used', 'exp'])
+        && request.resource.data.label is string && request.resource.data.label.size() > 0 && request.resource.data.label.size() <= 40
+        && request.resource.data.used == false
+        && request.resource.data.at == request.time && request.resource.data.by == me()
+        && request.resource.data.exp is timestamp && request.resource.data.exp > request.time
+        && request.resource.data.exp <= request.time + duration.value(30, 'd');
+      allow update: if signedIn() && resource.data.used == false && request.time < resource.data.exp
+        && onlyChanges(['used', 'usedBy', 'usedAt'])
+        && request.resource.data.used == true && request.resource.data.usedBy == me()
+        && request.resource.data.usedAt == request.time
+        && !exists(/databases/$(database)/documents/staff/$(me()))
+        && getAfter(/databases/$(database)/documents/staff/$(me())).data.get('invite', '') == code;
+      allow delete: if isAdmin();
     }
 
     // 현장 정원 현황 (운영진 앱이 승인 현황에서 계산해 씀, 가입 화면 안내용)
@@ -264,6 +297,42 @@ service cloud.firestore {
       allow delete: if signedIn() && (isStaff() || resource.data.uid == me())
         && (!existsAfter(deepPath(resource.data.uid))
           || getAfter(deepPath(resource.data.uid)).data.status != 'selected');
+    }
+
+    function selectedUid(uid) {
+      return exists(deepPath(uid)) && get(deepPath(uid)).data.status == 'selected';
+    }
+    // 심화 팀 편성·방 배정: 운영진이 선발자에게만 배정, 참가자는 본인 것만 봄 (team -1 = 미배정)
+    match /deepAssign/{uid} {
+      allow get: if isStaff() || signedIn() && uid == me();
+      allow list: if isStaff();
+      allow create, update: if isStaff() && selectedUid(uid)
+        && request.resource.data.keys().hasOnly(['team', 'room', 'at', 'by'])
+        && request.resource.data.team is int && request.resource.data.team >= -1 && request.resource.data.team < 10
+        && request.resource.data.room is string && request.resource.data.room.size() <= 20
+        && request.resource.data.at == request.time && request.resource.data.by == me();
+      allow delete: if isStaff() || signedIn() && uid == me();
+    }
+    // 심화 안전 점호: 문서 ID = 점호_uid, 본인 응답(self) 또는 운영진 확인(staff)
+    function rollSlot(s) { return s in ['d1a', 'd1n', 'd2a', 'd2n', 'd3a']; }
+    match /rollcall/{id} {
+      allow get: if isStaff() || signedIn() && (
+        resource != null && resource.data.uid == me()
+        || resource == null && id in ['d1a_' + me(), 'd1n_' + me(), 'd2a_' + me(), 'd2n_' + me(), 'd3a_' + me()]
+      );
+      allow list: if isStaff() || signedIn() && resource.data.uid == me();
+      allow create: if signedIn() && rollSlot(request.resource.data.slot)
+        && request.resource.data.uid is string
+        && id == request.resource.data.slot + '_' + request.resource.data.uid
+        && request.resource.data.at == request.time
+        && selectedUid(request.resource.data.uid)
+        && (isStaff() && request.resource.data.uid != me()
+              && request.resource.data.keys().hasOnly(['uid', 'slot', 'at', 'method', 'by'])
+              && request.resource.data.method == 'staff' && request.resource.data.by == me()
+            || request.resource.data.uid == me()
+              && request.resource.data.keys().hasOnly(['uid', 'slot', 'at', 'method'])
+              && request.resource.data.method == 'self');
+      allow delete: if isStaff() || signedIn() && resource.data.uid == me();
     }
 
     function selected() {

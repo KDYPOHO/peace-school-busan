@@ -366,3 +366,9 @@ tr.rest td{background:#F1F6FB;color:var(--navy);font-weight:600}
 .card,.steps li{box-shadow:0 1px 2px rgba(15,29,74,.04),0 12px 32px -20px rgba(15,29,74,.18);transition:box-shadow .3s var(--out),transform .3s var(--out)}
 .card:hover,.steps li:hover{box-shadow:0 1px 2px rgba(15,29,74,.05),0 20px 40px -20px rgba(15,29,74,.28)}
 .cal,.archive{box-shadow:0 12px 32px -24px rgba(15,29,74,.2)}
+
+/* 공식 로고 노출 강화 (원본 비율 그대로, 크기만 조절) */
+.logo img{height:40px}
+.hero-emblem{display:block;width:88px;height:auto;margin:0 auto 20px}
+.foot .mark{width:112px;padding:10px}
+@media (max-width:560px){.logo img{height:30px}.hero-emblem{width:72px;margin-left:0}}

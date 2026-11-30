@@ -372,3 +372,9 @@ tr.rest td{background:#F1F6FB;color:var(--navy);font-weight:600}
 .hero-emblem{display:block;width:88px;height:auto;margin:0 auto 20px}
 .foot .mark{width:112px;padding:10px}
 @media (max-width:560px){.logo img{height:30px}.hero-emblem{width:72px;margin-left:0}}
+/* 심화과정 시상 체계(안) 표: 모바일에서 가로 스크롤 없이 */
+table.award{min-width:0}
+table.award td:nth-child(n+2),table.award th:nth-child(n+2){text-align:right;white-space:nowrap}
+table.award small{color:var(--muted,#5b6475);font-size:14px}
+table.award td,table.award th{word-break:keep-all}
+@media (max-width:560px){table.award td,table.award th{padding-left:8px;padding-right:8px}}

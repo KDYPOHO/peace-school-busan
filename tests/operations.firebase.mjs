@@ -100,6 +100,23 @@ test('출석은 서버 시각과 회차를 검사하고 본인과 운영진에�
   await assertFails(setDoc(doc(alice, 'courseSchedule', '1'), { opensAt: fromNow(-60), closesAt: fromNow(90) }));
 });
 
+test('운영진이 켠 온라인 확인 코드는 참가자가 읽을 수 없고, 맞는 코드가 있어야 온라인 출석이 된다', async () => {
+  const alice = db('alice'), bob = db('bob'), staff = db('operator-one');
+  const code = store => doc(store, 'onlineCodes', '1');
+  const withCode = (store, uid, c) => setDoc(doc(store, 'attendance', '1_' + uid), { uid, lecture: 1, method: 'online', at: serverTimestamp(), code: c });
+  await assertFails(setDoc(code(alice), { code: '1234', at: serverTimestamp(), by: 'alice' }));
+  await assertFails(setDoc(code(staff), { code: '12a4', at: serverTimestamp(), by: 'operator-one' }));
+  await assertFails(setDoc(doc(staff, 'onlineCodes', '9'), { code: '1234', at: serverTimestamp(), by: 'operator-one' }));
+  await assertSucceeds(setDoc(code(staff), { code: '4821', at: serverTimestamp(), by: 'operator-one' }));
+  await assertFails(getDoc(code(alice)));
+  await assertSucceeds(getDoc(code(staff)));
+  await assertFails(attend(alice, 'alice', 1));
+  await assertFails(withCode(alice, 'alice', '0000'));
+  await assertSucceeds(withCode(alice, 'alice', '4821'));
+  await assertSucceeds(deleteDoc(code(staff)));
+  await assertSucceeds(attend(bob, 'bob', 1));
+});
+
 test('두 기기와 운영진이 같은 출석을 처리해도 회차 문서는 하나만 남는다', async () => {
   const clients = [['alice', 'online'], ['alice', 'online'], ['operator-one', 'qr']];
   const results = await Promise.all(clients.map(([account, method]) => {

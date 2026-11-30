@@ -52,12 +52,12 @@ async function firebaseBackend(settings, emulator) {
   const read = ref => F.getDocFromServer(ref);
   const transaction = fn => F.runTransaction(db, fn);
   const ensureOnline = () => { if (!navigator.onLine) throw unavailable(); };
-  const record = (uid, lecture, method, by) => {
+  const record = (uid, lecture, method, by, code) => {
     ensureOnline();
     const ref = doc(db, "attendance", `${lecture}_${uid}`);
     return transaction(async tx => {
       if ((await tx.get(ref)).exists()) return { duplicate: true };
-      tx.set(ref, { uid, lecture, method, at: ts(), ...(by ? { by } : {}) });
+      tx.set(ref, { uid, lecture, method, at: ts(), ...(by ? { by } : {}), ...(code ? { code } : {}) });
       return { duplicate: false };
     });
   };
@@ -186,7 +186,10 @@ async function firebaseBackend(settings, emulator) {
       return onSnapshot(query(collection(db, "attendance"), where("uid", "==", api.user.uid)),
         s => cb(rows(s).map(r => ({ ...r, at: toMs(r.at) }))), () => cb([]));
     },
-    async checkInOnline(n) { return record(api.user.uid, n, "online"); },
+    async checkInOnline(n, code) { return record(api.user.uid, n, "online", null, code); },
+    // 운영진: 강의별 온라인 확인 코드 (참가자는 읽을 수 없음)
+    async setOnlineCode(n, code) { const ref = doc(db, "onlineCodes", String(n)); if (code) await setDoc(ref, { code, at: ts(), by: api.user.uid }); else await deleteDoc(ref); },
+    watchOnlineCodes(cb, onError) { return onSnapshot(collection(db, "onlineCodes"), s => cb(Object.fromEntries(s.docs.map(d => [Number(d.id), d.data().code]))), () => onError && onError()); },
     async recordAttendance(uid, n, method) { return record(uid, n, method, api.user.uid); },
     async removeAttendance(uid, n) { await deleteDoc(doc(db, "attendance", `${n}_${uid}`)); },
     watchAllAttendance(cb) {
@@ -386,7 +389,13 @@ function demoBackend({ seeded = false } = {}) {
     async publishOnsiteStats(stat) { D.onsiteStats = { ...stat, at: Date.now() }; save(); },
     async updateProfile(p) { Object.assign(D.users[api.user.uid], p, { updatedAt: Date.now() }); save(); },
     watchMyAttendance(cb) { return sub(() => cb(Object.entries(D.attendance).filter(([, a]) => a.uid === api.user?.uid).map(([id, a]) => ({ id, ...a })))); },
-    async checkInOnline(n) { D.attendance[`${n}_${api.user.uid}`] = { uid: api.user.uid, lecture: n, method: "online", at: Date.now() }; save(); },
+    async checkInOnline(n, code) {
+      const need = (D.onlineCodes || {})[n];
+      if (need && need !== code) { const e = new Error("코드 불일치"); e.code = "permission-denied"; throw e; }
+      D.attendance[`${n}_${api.user.uid}`] = { uid: api.user.uid, lecture: n, method: "online", at: Date.now() }; save();
+    },
+    async setOnlineCode(n, code) { D.onlineCodes = D.onlineCodes || {}; if (code) D.onlineCodes[n] = code; else delete D.onlineCodes[n]; save(); },
+    watchOnlineCodes(cb) { return sub(() => cb({ ...(D.onlineCodes || {}) })); },
     async recordAttendance(uid, n, method) { const id = `${n}_${uid}`; if (D.attendance[id]) return { duplicate: true }; D.attendance[id] = { uid, lecture: n, method, at: Date.now(), by: api.user.uid }; save(); return { duplicate: false }; },
     async removeAttendance(uid, n) { delete D.attendance[`${n}_${uid}`]; save(); },
     watchAllAttendance(cb) { return sub(() => cb(Object.entries(D.attendance).map(([id, a]) => ({ id, ...a })))); },

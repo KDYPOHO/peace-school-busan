@@ -107,6 +107,23 @@ service cloud.firestore {
       let schedule = get(/databases/$(database)/documents/courseSchedule/$(string(n))).data;
       return schedule.opensAt <= request.time && request.time <= schedule.closesAt;
     }
+    // 운영진이 켠 강의별 온라인 확인 코드 (참가자는 읽을 수 없고, 출석 기록에 맞는 코드를 실어야 함)
+    function codePath(n) {
+      return /databases/$(database)/documents/onlineCodes/$(string(n));
+    }
+    function onlineCodeOk(n, d) {
+      return !exists(codePath(n))
+        ? (!('code' in d) || d.code is string && d.code.size() <= 8)
+        : d.get('code', '') == get(codePath(n)).data.code;
+    }
+    match /onlineCodes/{n} {
+      allow read: if isStaff();
+      allow delete: if isStaff() && n in ['1', '2', '3', '4', '5'];
+      allow create, update: if isStaff() && n in ['1', '2', '3', '4', '5']
+        && request.resource.data.keys().hasOnly(['code', 'at', 'by'])
+        && request.resource.data.code is string && request.resource.data.code.matches('^[0-9]{4}$')
+        && request.resource.data.at == request.time && request.resource.data.by == me();
+    }
     function validAttendance(id, d) {
       return d.lecture is int && d.lecture >= 1 && d.lecture <= 5
         && d.uid is string && id == string(d.lecture) + '_' + d.uid
@@ -122,9 +139,10 @@ service cloud.firestore {
       allow create: if canUseCourse() && validAttendance(id, request.resource.data) && (
         isStaff() && request.resource.data.keys().hasOnly(['uid', 'lecture', 'method', 'at', 'by'])
           && request.resource.data.method in ['qr', 'manual'] && request.resource.data.by == me()
-        || request.resource.data.keys().hasOnly(['uid', 'lecture', 'method', 'at'])
+        || request.resource.data.keys().hasOnly(['uid', 'lecture', 'method', 'at', 'code'])
           && request.resource.data.uid == me() && request.resource.data.method == 'online'
           && onlineWindow(request.resource.data.lecture)
+          && onlineCodeOk(request.resource.data.lecture, request.resource.data)
       );
       allow delete: if isStaff() || (signedIn() && resource.data.uid == me());
     }

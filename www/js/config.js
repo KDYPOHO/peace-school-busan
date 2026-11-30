@@ -8,7 +8,7 @@ export const APP = {
   cohortName: "부산 청년 과정",
   org: "민주평화통일자문회의 사무처",          // 주최·주관 (계획서 v5)
   partner: "민주평화통일자문회의 부산지역회의", // 운영 협력
-  version: "1.6.0",
+  version: "1.7.0",
   year: 2027,
   privacyVersion: "2027-02",          // 개인정보 처리방침 버전 (바꾸면 재동의 안내)
   termsVersion: "2027-01",            // 이용약관 버전
@@ -30,6 +30,18 @@ export const LECTURES = [
   { n: 5, date: "2027-06-05", start: "13:00", end: "17:00", title: "청년이 만드는 평화: 아이디어 라운드 테이블", tag: "수료식" }
 ];
 export const VENUE = "협력 대학 강당(안) · 온라인 동시 중계";
+// 기본과정 회차 진행 순서(안): 강연 80분 + 라운드 테이블 80분 (운영계획(안) v5)
+export const LECTURE_FLOW = [
+  ["12:30~13:00", "현장 접수 · QR 출석"],
+  ["13:00~13:10", "개회 · 안내"],
+  ["13:10~14:30", "강연 (80분)"],
+  ["14:30~14:50", "휴식"],
+  ["14:50~16:10", "라운드 테이블 (80분)"],
+  ["16:10~16:50", "조별 결과 공유"],
+  ["16:50~17:00", "마무리 · 다음 회차 안내"]
+];
+export const LECTURE_BRING = "앱 QR 수강증, 필기구 (온라인은 중계 링크와 확인 코드)";
+export const LECTURER_NOTE = "강사는 섭외 중이며 확정되면 공지로 안내해요 (확인 필요).";
 export const PASS_COUNT = 4;          // 5강 중 4강 이상 수료
 export const ONSITE_CAP = 150;        // 현장 정원 (계획서 v4, 선착순)
 export const DEEP = {

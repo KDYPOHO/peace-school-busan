@@ -139,9 +139,10 @@ public class AppLaunchTest {
                 """);
             evaluate(scenario, "document.querySelector('#bellBtn').click()");
             assertEventually(scenario, "Inbox includes the participant's new reply", """
-                document.querySelector('[data-inbox-index]') && document.querySelector('[data-inbox-index]').textContent.includes('문의 답변')
+                [...document.querySelectorAll('[data-inbox-index]')].some(b => b.textContent.includes('문의 답변'))
                 """);
-            evaluate(scenario, "document.querySelector('[data-inbox-index]').click()");
+            // 1.7.0부터 알림함에 출석 기록 알림도 함께 보이므로 문의 답변 항목을 찾아 연다
+            evaluate(scenario, "[...document.querySelectorAll('[data-inbox-index]')].find(b => b.textContent.includes('문의 답변')).click()");
             assertEventually(scenario, "Participant sees staff reply", """
                 document.querySelector('.inquiry-reply') && document.querySelector('.inquiry-reply').textContent.includes('출석 내역을 확인했습니다.') &&
                 !document.querySelector('[data-tab=ai]').classList.contains('new-reply')

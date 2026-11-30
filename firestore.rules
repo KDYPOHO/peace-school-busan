@@ -124,6 +124,58 @@ service cloud.firestore {
         && request.resource.data.code is string && request.resource.data.code.matches('^[0-9]{4}$')
         && request.resource.data.at == request.time && request.resource.data.by == me();
     }
+    // 강의 자료·다시보기 링크 (운영진 등록, 참가자 열람). 링크는 https 주소만
+    function okLink(v) {
+      return v is string && (v == '' || v.matches('^https://[^ ]{1,490}$'));
+    }
+    match /lectureLinks/{n} {
+      allow read: if canUseCourse();
+      allow delete: if isStaff() && n in ['1', '2', '3', '4', '5'];
+      allow create, update: if isStaff() && n in ['1', '2', '3', '4', '5']
+        && request.resource.data.keys().hasOnly(['material', 'replay', 'at', 'by'])
+        && okLink(request.resource.data.material) && okLink(request.resource.data.replay)
+        && request.resource.data.at == request.time && request.resource.data.by == me();
+    }
+    // 강의 만족도 조사: 출석한 참가자만 강의별 한 번, 운영진은 통계용으로 열람
+    function okScore(v) { return v is int && v >= 1 && v <= 5; }
+    match /surveys/{id} {
+      allow get: if isStaff() || (canUseCourse() && (
+        resource != null && resource.data.uid == me()
+        || resource == null && id in ['1_' + me(), '2_' + me(), '3_' + me(), '4_' + me(), '5_' + me()]
+      ));
+      allow list: if isStaff() || (canUseCourse() && resource.data.uid == me());
+      allow create: if canUseCourse() && approvedParticipant(me())
+        && request.resource.data.keys().hasOnly(['uid', 'lecture', 'a', 'at'])
+        && request.resource.data.uid == me()
+        && request.resource.data.lecture is int && request.resource.data.lecture >= 1 && request.resource.data.lecture <= 5
+        && id == string(request.resource.data.lecture) + '_' + me()
+        && exists(/databases/$(database)/documents/attendance/$(id))
+        && request.resource.data.a is list && request.resource.data.a.size() == 5
+        && okScore(request.resource.data.a[0]) && okScore(request.resource.data.a[1]) && okScore(request.resource.data.a[2])
+        && okScore(request.resource.data.a[3]) && okScore(request.resource.data.a[4])
+        && request.resource.data.at == request.time;
+      allow delete: if isStaff() || (signedIn() && resource.data.uid == me());
+    }
+    // 수료증 발급 대장: 누구나 번호로 한 건만 확인(이름 일부 가림), 목록은 운영진만
+    match /certs/{no} {
+      allow get: if true;
+      allow list: if isStaff();
+      allow create, update: if isStaff() && no.matches('^BS27-[A-Z0-9]{6}$')
+        && request.resource.data.keys().hasOnly(['name', 'course', 'year', 'issuedAt', 'by'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 20
+        && request.resource.data.course is string && request.resource.data.course.size() <= 40
+        && request.resource.data.year is int
+        && request.resource.data.issuedAt == request.time && request.resource.data.by == me();
+      allow delete: if isAdmin();
+    }
+    // 보관 기간 경과 파기 기록
+    match /purgeLog/{id} {
+      allow read: if isStaff();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['at', 'by', 'counts', 'until'])
+        && request.resource.data.at == request.time && request.resource.data.by == me()
+        && request.resource.data.counts is map && request.resource.data.until is string;
+    }
     function validAttendance(id, d) {
       return d.lecture is int && d.lecture >= 1 && d.lecture <= 5
         && d.uid is string && id == string(d.lecture) + '_' + d.uid
@@ -232,7 +284,7 @@ service cloud.firestore {
 
     match /users/{uid}/inboxReads/{key} {
       allow read: if canUseCourse() && uid == me();
-      allow delete: if signedIn() && uid == me();
+      allow delete: if signedIn() && (uid == me() || isAdmin());
       allow create: if canUseCourse() && uid == me()
         && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
     }

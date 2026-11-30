@@ -8,9 +8,9 @@ export const APP = {
   cohortName: "부산 청년 과정",
   org: "민주평화통일자문회의 사무처",          // 주최·주관 (계획서 v5)
   partner: "민주평화통일자문회의 부산지역회의", // 운영 협력
-  version: "1.7.0",
+  version: "1.8.0",
   year: 2027,
-  privacyVersion: "2027-02",          // 개인정보 처리방침 버전 (바꾸면 재동의 안내)
+  privacyVersion: "2027-03",          // 개인정보 처리방침 버전 (바꾸면 재동의 안내)
   termsVersion: "2027-01",            // 이용약관 버전
   legalEffective: "2027-01-01",       // 처리방침·약관 시행일
   archiveUrl: "https://youtharchive.kr/",
@@ -18,6 +18,7 @@ export const APP = {
   androidApk: "https://github.com/KDYPOHO/peace-school-busan/releases/download/test-latest/peace-school.apk",
   testGuide: "https://github.com/KDYPOHO/peace-school-busan/blob/main/docs/TESTING.md",
   accountDeletionUrl: "https://kdypoho.github.io/peace-school-busan/?account=delete",
+  verifyUrl: "https://kdypoho.github.io/peace-school-busan/?verify=",   // 수료증 진위 확인 주소
   contact: "민주평통 사무처 (운영 협력: 부산지역회의)"
 };
 
@@ -40,6 +41,17 @@ export const LECTURE_FLOW = [
   ["16:10~16:50", "조별 결과 공유"],
   ["16:50~17:00", "마무리 · 다음 회차 안내"]
 ];
+// 강의 만족도 조사(안): 5점 척도 5문항, 출석한 강의만 한 번 응답
+export const SURVEY_QUESTIONS = [
+  "강의 내용이 이해하기 쉬웠어요",
+  "평화·통일 문제를 생각하는 데 도움이 됐어요",
+  "라운드 테이블(토론)이 유익했어요",
+  "운영(시간·장소·중계)이 원활했어요",
+  "다음 강의에도 참여하고 싶어요"
+];
+export const SURVEY_SCALE = ["전혀 아니에요", "아니에요", "보통이에요", "그래요", "매우 그래요"];
+// 개인정보 보관 기한: 처리방침 제3조(심화과정 종료일 2027. 8. 15. 후 1년)
+export const RETENTION_UNTIL = "2028-08-15";
 export const LECTURE_BRING = "앱 QR 수강증, 필기구 (온라인은 중계 링크와 확인 코드)";
 export const LECTURER_NOTE = "강사는 섭외 중이며 확정되면 공지로 안내해요 (확인 필요).";
 export const PASS_COUNT = 4;          // 5강 중 4강 이상 수료

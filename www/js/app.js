@@ -614,7 +614,7 @@ const VIEWS = {
         const pill = a ? '<span class="pill p-ok">출석</span>' : st === "past" ? '<span class="pill p-bad">결석</span>' : st === "today" ? '<span class="pill p-warn">오늘</span>' : '<span class="pill p-mute">예정</span>';
         return `<div class="li"><div class="dot ${a ? "done" : st === "today" ? "now" : ""}">${l.n}강</div><div class="body"><div class="k">${esc(l.title)}</div><div class="small muted">${fmtDate(l.date)} ${l.start}~${l.end}${localTimeNote(l)}${l.tag ? " · " + l.tag : ""}</div></div>${pill}</div>`;
       }).join("")}</div>
-      <p class="small muted" style="margin:10px 0 0">강연 80분과 라운드 테이블 40분으로 짧고 알차게 진행해요. 결석한 강의는 다시보기로 복습할 수 있지만 출석으로 인정되지는 않아요.</p>
+      <p class="small muted" style="margin:10px 0 0">오후 1시부터 5시까지, 강연 80분과 라운드 테이블 80분에 휴식과 결과 공유를 더해 진행해요. 결석한 강의는 다시보기로 복습할 수 있지만 출석으로 인정되지는 않아요.</p>
     </section>
     <section class="card">
       <div class="row between"><h2 style="margin:0">${esc(DEEP.title)}</h2><span class="pill p-gold">정원 ${DEEP.cap}명 · ${DEEP.teams}팀</span></div>

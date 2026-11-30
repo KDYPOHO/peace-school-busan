@@ -1,6 +1,6 @@
 import qrcode from "qrcode-generator";
 // 한반도 평화학교 앱 (참가자 + 운영진)
-import { APP, LECTURES, VENUE, PASS_COUNT, ONSITE_CAP, DEEP, TEAMS, CRITERIA, REGIONS, DEEP_STATUS, AWARDS, AWARD_NOTE, PRELIM_GROUPS, FINALISTS_PER_GROUP, LECTURE_FLOW, LECTURE_BRING, LECTURER_NOTE } from "./config.js";
+import { APP, LECTURES, VENUE, PASS_COUNT, ONSITE_CAP, DEEP, TEAMS, CRITERIA, REGIONS, DEEP_STATUS, AWARDS, AWARD_NOTE, PRELIM_GROUPS, FINALISTS_PER_GROUP, LECTURE_FLOW, LECTURE_BRING, LECTURER_NOTE, SURVEY_QUESTIONS, SURVEY_SCALE, RETENTION_UNTIL } from "./config.js";
 import { prelimResult, finalResult, awardBoard, prizeTotal, prizeLabel } from "./awards.js";
 import { createBackend, isApprovedProfile, isNative, newRequestId, STAFF_ROLES } from "./backend.js";
 import { countedLectures, deepDeadlineLabel, lectureWindow, onlineOpenAt, scheduledLectures } from "./course.js";
@@ -21,6 +21,8 @@ import { privacyHtml, termsHtml, permissionsHtml, consentTable, CONSENT_REQUIRED
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const deletionPage = !isNative && new URLSearchParams(location.search).get('account') === 'delete';
+// 수료증 진위 확인 주소(?verify=BS27-XXXXXX): 로그인 없이 발급 여부만 보여 줌
+const verifyNo = isNative ? "" : String(new URLSearchParams(location.search).get('verify') || "").trim().toUpperCase();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const LS = {
@@ -141,7 +143,7 @@ const S = {
   user: null, profile: null, staff: false, role: "p",
   lectures: scheduledLectures(),
   tab: { p: "home", a: "dash" },
-  myAtt: [], notices: [], deepApp: null, myQs: [], reads: new Set(), inboxError: false,
+  myAtt: [], notices: [], deepApp: null, myQs: [], reads: new Set(), inboxError: false, links: {}, mySurveys: [], myCert: null, surveys: [], certs: [], purgeLog: [],
   users: [], pendingApprovals: [], allAtt: [], deepApps: [], questions: [], scores: [], staffList: [],
   myQuestionsError: false, staffQuestionsError: false, helpDraft: "", helpSending: false, answerDrafts: {}, answerErrors: {}, answerSending: new Set(), helpFilter: "open", helpLimit: 25,
   judge: { round: "예선", team: 0 }, scanLecture: null, chat: [], authMode: "login", onboardStep: 0, draft: {}
@@ -165,10 +167,10 @@ const TABS = {
 };
 const JUDGE_TABS = [["judge", "심사", "award"]];
 // 운영진 '과정' 탭 안의 구분: 심화 선발 · 해커톤 심사 · 운영진 설정
-const COURSE_SUBS = () => [["deep", "심화 선발"], ["judge", "해커톤 심사"], ["staffs", "운영진"]];
+const COURSE_SUBS = () => [["lec", "강의"], ["deep", "심화 선발"], ["judge", "해커톤 심사"], ["staffs", "운영 설정"]];
 // 심사위원은 심사 탭만 (참가자 개인정보 화면 없음)
 const tabList = () => S.role === "a" && !S.staff ? JUDGE_TABS : TABS[S.role];
-const viewKey = () => S.role === "a" && S.tab.a === "course" ? (S.courseSub || "deep") : S.tab[S.role];
+const viewKey = () => S.role === "a" && S.tab.a === "course" ? (S.courseSub || "lec") : S.tab[S.role];
 const isAdmin = () => S.staffRole === "admin";
 // 현장 정원: 현장 참여로 승인된 사람 중 대기자가 아닌 인원
 const onsiteSeated = () => S.users.filter(u => u.mode !== "online" && !u.onsiteWaitlist).length;
@@ -617,8 +619,35 @@ function lectureSheet(n) {
     <div style="margin-top:8px">${a ? `<span class="pill p-ok">${ic("check")}출석</span>` : st === "past" ? '<span class="pill p-bad">결석</span>' : st === "today" ? '<span class="pill p-warn">오늘</span>' : '<span class="pill p-mute">예정</span>'}</div>
     <h3 style="margin:16px 0 4px">진행 순서(안)</h3>
     <ol class="timeline">${LECTURE_FLOW.map(([t, w]) => `<li><b>${esc(t)}</b>${esc(w)}</li>`).join("")}</ol>
-    <dl class="facts"><dt>장소</dt><dd>${esc(VENUE)}</dd><dt>강사</dt><dd>${esc(LECTURER_NOTE)}</dd><dt>준비물</dt><dd>${esc(LECTURE_BRING)}</dd><dt>자료</dt><dd>${st === "past" ? "강의 자료와 다시보기는 공지로 안내해요. 다시보기는 출석으로 인정되지 않아요." : "강의가 끝나면 자료와 다시보기를 공지로 안내해요."}</dd></dl>`);
+    <dl class="facts"><dt>장소</dt><dd>${esc(VENUE)}</dd><dt>강사</dt><dd>${esc(LECTURER_NOTE)}</dd><dt>준비물</dt><dd>${esc(LECTURE_BRING)}</dd><dt>자료</dt><dd>${linkHtml(l.n) || (st === "past" ? "강의 자료와 다시보기는 공지로 안내해요. 다시보기는 출석으로 인정되지 않아요." : "강의가 끝나면 자료와 다시보기를 공지로 안내해요.")}</dd></dl>
+    ${a && !S.mySurveys.includes(l.n) ? '<button class="btn block" type="button" id="surveyBtn" style="margin-top:14px">만족도 조사 참여 (1분)</button>' : a ? '<p class="small muted" style="margin:14px 0 0">만족도 조사에 응답해 주셔서 고마워요.</p>' : ""}`);
+  const sb = $("#surveyBtn"); if (sb) sb.onclick = () => { closeSheet(); surveySheet(l.n); };
 }
+// 강의 자료·다시보기 링크(운영진 등록). https 주소만, 새 창으로 열림
+function linkHtml(n) {
+  const k = (S.links || {})[n]; if (!k || (!k.material && !k.replay)) return "";
+  const a = (u, t) => /^https:\/\//.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>` : "";
+  return [a(k.material, "강의 자료 열기"), a(k.replay, "다시보기 열기")].filter(Boolean).join(" · ") + (k.replay ? '<br><span class="small muted">다시보기는 출석으로 인정되지 않아요.</span>' : "");
+}
+// 출석했지만 아직 응답하지 않은 강의(가장 최근 것)
+const pendingSurvey = () => myAttended().filter(n => !S.mySurveys.includes(n)).sort((x, y) => y - x)[0];
+function surveySheet(n) {
+  const l = S.lectures.find(x => x.n === n); if (!l) return;
+  sheet(`<div class="eyebrow">${n}강 만족도 조사</div><h2>${esc(l.title)}</h2><p class="small muted" style="margin:0 0 12px">5문항, 1분이면 끝나요. 응답은 이름 없이 통계로만 쓰여요.</p>
+    <form class="form survey" id="svForm">${SURVEY_QUESTIONS.map((q, i) => `<fieldset class="sv"><legend>${i + 1}. ${esc(q)}</legend><div class="sv-scale">${SURVEY_SCALE.map((t, v) => `<label><input type="radio" name="q${i}" value="${v + 1}" required><span class="num">${v + 1}</span><small>${esc(t)}</small></label>`).join("")}</div></fieldset>`).join("")}
+    <p class="err" id="svErr" role="alert" hidden></p><button class="btn" type="submit">응답 보내기</button></form>`);
+  $("#svForm").onsubmit = async e => {
+    e.preventDefault();
+    const a = SURVEY_QUESTIONS.map((_, i) => Number((e.target.querySelector(`input[name=q${i}]:checked`) || {}).value || 0));
+    const er = $("#svErr");
+    if (a.some(v => !v)) { er.textContent = "모든 문항에 답해 주세요."; er.hidden = false; return; }
+    const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true;
+    try { await B.submitSurvey(n, a); closeSheet(); toast("응답을 보냈어요. 고마워요"); }
+    catch (err) { btn.disabled = false; er.textContent = err.code === "permission-denied" ? "이미 응답했거나 출석 기록이 없어 보낼 수 없어요." : "보내지 못했어요. 연결을 확인해 주세요."; er.hidden = false; }
+  };
+}
+// 이름 일부 가림: 김하늘 → 김*늘, 김하 → 김*
+const maskName = n => { const c = [...String(n || "").trim()]; return c.length <= 1 ? c.join("") + "*" : c.length === 2 ? c[0] + "*" : c[0] + "*".repeat(c.length - 2) + c[c.length - 1]; };
 // 운영진: 강의별 온라인 확인 코드
 function codeArea(n) {
   const c = (S.onlineCodes || {})[n];
@@ -679,6 +708,7 @@ const VIEWS = {
       <div class="progress-line"><div class="bar"><i style="width:${c / LECTURES.length * 100}%"></i></div><b>${c}<span class="small muted"> / ${LECTURES.length}강</span></b></div>
       <p class="small muted" style="margin:8px 0 0">${LECTURES.length}강 중 ${PASS_COUNT}강 이상 출석하면 수료예요. 남은 강의 ${rem}회${c < PASS_COUNT && reach && rem === need ? " · 남은 강의를 모두 들어야 해요" : ""}.</p>
     </section>
+    ${pendingSurvey() ? `<section class="card">${cardH(`${pendingSurvey()}강 만족도 조사`, '<span class="pill p-warn">1분</span>')}<p class="small muted" style="margin:0 0 10px">들은 강의는 어땠나요? 다음 강의를 다듬는 데 쓰여요.</p><button class="btn ghost block" type="button" id="homeSurvey">응답하기</button></section>` : ""}
     <nav class="quick" aria-label="바로가기">
       <button type="button" data-quick="att">${ic("qr")}수강증</button>
       <button type="button" data-quick="sched">${ic("cal")}전체 일정</button>
@@ -784,6 +814,7 @@ const VIEWS = {
       ${cardH("수료증", issued ? '<span class="pill p-ok">발급 완료</span>' : ok ? '<span class="pill p-ok">발급 예정</span>' : '<span class="pill p-mute">미리보기</span>')}
       <p class="small muted" style="margin:0 0 12px">${issued ? "인쇄하거나 PDF로 저장할 수 있어요." : ok ? `수료식(${fmtDate(lastCourseLecture().date)}) 날 자동으로 발급돼요.` : `${PASS_COUNT}강 이상 출석하면 이 수료증이 발급돼요.`}</p>
       ${certHtml(p, !issued)}
+      ${issued && S.myCert ? `<div class="verify-box"><div class="vqr" role="img" aria-label="수료증 진위 확인 QR">${qrSvg(APP.verifyUrl + encodeURIComponent(p.no))}</div><div class="small"><b>진위 확인</b><br><span class="muted">QR을 찍거나 아래 주소에서 발급 여부를 확인할 수 있어요.</span><br><span class="muted" style="overflow-wrap:anywhere">${esc(APP.verifyUrl + p.no)}</span></div></div>` : issued ? '<p class="small muted" style="margin:10px 0 0">발급 대장 등록 후 진위 확인 QR이 표시돼요.</p>' : ""}
       ${issued ? '<button class="btn gold block" style="margin-top:12px" id="printBtn">수료증 인쇄 · PDF 저장</button>' : ""}
     </section>
     <section class="card">
@@ -867,7 +898,44 @@ const VIEWS = {
       <div class="row wrap" style="gap:8px"><button class="btn" id="csvBtn">참가자·출결 명단 (CSV)</button><button class="btn ghost" id="reportBtn">결과보고서 초안</button></div>
     </section>${consoleOutCard()}`;
   },
+  lec() {
+    const sv = S.surveys || [];
+    return S.lectures.map(l => {
+      const k = (S.links || {})[l.n] || {}, rs = sv.filter(x => x.lecture === l.n), n = rs.length;
+      const avg = i => n ? (rs.reduce((t, r) => t + (r.a?.[i] || 0), 0) / n).toFixed(1) : "-";
+      const att = S.allAtt.filter(a => a.lecture === l.n).length;
+      return `<section class="card">
+        ${cardH(`${l.n}강 · ${fmtDate(l.date)}`, `<span class="pill ${lectureState(l) === "past" ? "p-mute" : lectureState(l) === "today" ? "p-warn" : "p-mute"}">${lectureState(l) === "past" ? "종료" : lectureState(l) === "today" ? "오늘" : "예정"}</span>`)}
+        <p class="small" style="margin:0 0 10px">${esc(l.title)}</p>
+        <form class="form" data-linkform="${l.n}">
+          <label class="f">강의 자료 링크 (https)<input type="url" name="material" inputmode="url" placeholder="https://" value="${esc(k.material || "")}" maxlength="490"></label>
+          <label class="f">다시보기 링크 (https)<input type="url" name="replay" inputmode="url" placeholder="https://" value="${esc(k.replay || "")}" maxlength="490"></label>
+          <button class="btn ghost" type="submit">링크 저장</button>
+        </form>
+        <h3 style="margin:16px 0 6px">만족도 <span class="small muted" style="font-weight:400">응답 ${n}명${att ? ` / 출석 ${att}명` : ""}</span></h3>
+        ${n ? `<div class="sv-stats">${SURVEY_QUESTIONS.map((q, i) => `<div class="row between small"><span>${esc(q)}</span><b class="num">${avg(i)}</b></div><div class="bar"><i style="width:${n ? (Number(avg(i)) / 5 * 100) : 0}%"></i></div>`).join("")}</div><p class="small muted" style="margin:8px 0 0">5점 만점 평균. 개인별 응답은 보지 않아요.</p>` : '<p class="small muted" style="margin:0">아직 응답이 없어요. 출석한 참가자에게 강의 상세와 홈에서 조사가 보여요.</p>'}
+      </section>`;
+    }).join("");
+  },
   staffs() {
+    const passed = S.users.filter(u => attOf(u.uid).length >= PASS_COUNT), issuedSet = new Set(S.certs || []);
+    const notIssued = passed.filter(u => !issuedSet.has(u.no));
+    const daysLeft = Math.ceil((Date.parse(RETENTION_UNTIL + "T00:00:00+09:00") - Date.now()) / 86400000);
+    const last = (S.purgeLog || [])[0];
+    const certCard = `<section class="card">
+      ${cardH("수료증 발급 대장", `<span class="pill ${notIssued.length ? "p-warn" : "p-ok"}">${issuedSet.size}건 등록</span>`)}
+      <p class="small muted" style="margin:0 0 10px">수료 요건 충족 ${passed.length}명 중 미등록 ${notIssued.length}명. 등록하면 수료증에 진위 확인 QR이 생기고, 누구나 번호로 발급 여부(이름 일부 가림)를 확인할 수 있어요.</p>
+      <button class="btn block" type="button" id="issueCerts" ${notIssued.length && courseEnded() ? "" : "disabled"}>${courseEnded() ? `미등록 ${notIssued.length}명 발급 등록` : `수료식(${fmtDate(lastCourseLecture().date)}) 후 등록할 수 있어요`}</button>
+    </section>`;
+    const purgeCard = `<section class="card">
+      ${cardH("보관 기간과 파기", `<span class="pill ${daysLeft > 0 ? "p-mute" : "p-bad"}">${daysLeft > 0 ? `D-${daysLeft}` : "기한 지남"}</span>`)}
+      <p class="small muted" style="margin:0 0 10px">처리방침 제3조에 따라 ${fmtDate(RETENTION_UNTIL)}까지 보관한 뒤 참가자 정보·출결·문의·지원서·만족도·발급 대장을 한꺼번에 파기해요. 운영진 명단과 파기 기록은 남아요. 로그인 계정 삭제는 Firebase 콘솔에서 따로 해야 해요(확인 필요).</p>
+      ${last ? `<p class="small" style="margin:0 0 10px">최근 파기: ${fmtTime(last.at)} · 참가자 ${last.counts?.users ?? 0}명, 출결 ${last.counts?.attendance ?? 0}건</p>` : ""}
+      <button class="btn danger block" type="button" id="purgeBtn" ${isAdmin() && daysLeft <= 0 ? "" : "disabled"}>${isAdmin() ? (daysLeft > 0 ? "보관 기한 전에는 파기할 수 없어요" : "보관 기간 지난 자료 파기") : "파기는 관리자만 할 수 있어요"}</button>
+    </section>`;
+    return certCard + purgeCard + VIEWS._staffList();
+  },
+  _staffList() {
     return `
     <section class="card">
       ${cardH("운영진", `<span class="small muted">${S.staffList.length}명</span>`)}
@@ -878,7 +946,7 @@ const VIEWS = {
     </section>`;
   },
   course() {
-    const sub = S.courseSub || "deep";
+    const sub = S.courseSub || "lec";
     const subs = COURSE_SUBS();
     return `<div class="subseg" role="group" aria-label="과정 운영 구분">${subs.map(([k, l]) => `<button type="button" data-csub="${k}" aria-pressed="${sub === k}">${l}${k === "deep" && S.deepApps.filter(a => a.status === "submitted").length ? `<span class="count">${S.deepApps.filter(a => a.status === "submitted").length}</span>` : ""}</button>`).join("")}</div>${VIEWS[sub]()}`;
   },
@@ -1069,6 +1137,7 @@ function certHtml(p, locked) {
     <p>위 사람은 ${esc(APP.org)}가 주관하고 ${esc(APP.partner)}가 운영에 협력한 「${APP.year} ${esc(APP.name)} · ${esc(APP.cohortName)}」 기본과정을 성실히 이수하였기에 이 증서를 수여합니다.</p>
     <div class="date">${end[0]}년 ${end[1]}월 ${end[2]}일</div>
     <div class="issuer"><img src="img/symbol.png" alt="">${esc(APP.org)}</div>
+    ${!locked && S.myCert ? `<div class="cert-qr" aria-hidden="true">${qrSvg(APP.verifyUrl + encodeURIComponent(p.no))}<span>진위 확인</span></div>` : ""}
   </div>`;
 }
 function printCert(p) {
@@ -1432,6 +1501,7 @@ function bindCommon(v) {
 const BIND = {
   home() {
     $("#allNoti").onclick = openNotices;
+    const hs = $("#homeSurvey"); if (hs) hs.onclick = () => surveySheet(pendingSurvey());
     const its = inboxItems().slice(0, 2);
     $$("[data-home-inbox]").forEach(b => (b.onclick = () => openInboxItem(its[+b.dataset.homeInbox])));
     bindOnline($("#homeOnline"));
@@ -1539,11 +1609,37 @@ const BIND = {
       const t = b.dataset.todo, k = b.dataset.todoSub;
       if (t === "risk") return st.risk.length ? riskSheet() : toast("수료 위험 참가자가 없어요");
       if (t === "people") { S.peopleSub = k === "approvals" ? "approvals" : "list"; if (k === "verify") S.peopleF = "verify"; }
-      if (t === "course") S.courseSub = k || "deep";
+      if (t === "course") S.courseSub = k || "lec";
       go(t);
     }));
   },
+  lec() {
+    $$("[data-linkform]").forEach(f => (f.onsubmit = async e => {
+      e.preventDefault();
+      const n = +f.dataset.linkform, material = f.material.value.trim(), replay = f.replay.value.trim();
+      if ([material, replay].some(v => v && !/^https:\/\/\S{1,490}$/.test(v))) return toast("https:// 로 시작하는 주소만 넣을 수 있어요");
+      try { await B.setLectureLinks(n, { material, replay }); toast(`${n}강 링크를 저장했어요`); } catch { toast("저장하지 못했어요"); }
+    }));
+  },
   staffs() {
+    const ic1 = $("#issueCerts");
+    if (ic1) ic1.onclick = async () => {
+      const issuedSet = new Set(S.certs || []);
+      const list = S.users.filter(u => attOf(u.uid).length >= PASS_COUNT && !issuedSet.has(u.no) && /^BS27-[A-Z0-9]{6}$/.test(u.no || ""))
+        .map(u => ({ no: u.no, name: maskName(u.name), course: `기본과정 (${LECTURES.length}강)`, year: APP.year }));
+      if (!list.length) return toast("등록할 수료자가 없어요");
+      if (!(await confirmSheet("수료증 발급 대장에 등록할까요?", `${list.length}명의 수강번호와 가린 이름(예: ${list[0].name})이 등록돼요.`, "등록"))) return;
+      try { await B.issueCerts(list); toast(`${list.length}명 등록했어요`); } catch { toast("등록하지 못했어요"); }
+    };
+    const pb = $("#purgeBtn");
+    if (pb) pb.onclick = () => {
+      sheet(`<h2>보관 기간 지난 자료 파기</h2><p class="small muted" style="margin:0 0 12px">참가자 정보·출결·문의·심화 지원서·만족도·발급 대장이 모두 지워지고 되돌릴 수 없어요. 결과보고에 필요한 명단을 먼저 내려받았는지 확인해 주세요. 계속하려면 아래에 <b>파기</b>라고 입력해 주세요.</p>
+        <form class="form" id="purgeForm"><input id="purgeIn" aria-label="확인 문구" autocomplete="off"><button class="btn danger" type="submit">파기 실행</button></form>`);
+      $("#purgeForm").onsubmit = async e => {
+        e.preventDefault(); if ($("#purgeIn").value.trim() !== "파기") return toast("'파기'라고 입력해 주세요");
+        try { const c = await B.purgeAll(RETENTION_UNTIL); closeSheet(); toast(`파기 완료 · 참가자 ${c.users}명, 출결 ${c.attendance}건`, 4000); } catch { toast("파기 중 오류가 났어요. 다시 시도해 주세요"); }
+      };
+    };
     $$("[data-unstaff]").forEach(b => (b.onclick = async () => { if (!(await confirmSheet("운영진에서 해제할까요?", "이 계정은 더 이상 운영진 화면을 쓸 수 없어요.", "해제", true))) return; try { await B.removeStaff(b.dataset.unstaff); toast("해제했어요"); } catch (e) { toast("해제하지 못했어요"); } }));
     $$("[data-staff-role]").forEach(sel => (sel.onchange = async () => {
       const id = sel.dataset.staffRole, role = sel.value;
@@ -1559,7 +1655,7 @@ const BIND = {
   },
   course() {
     $$("[data-csub]").forEach(b => (b.onclick = () => { S.courseSub = b.dataset.csub; render(); }));
-    const k = S.courseSub || "deep"; BIND[k] && BIND[k]();
+    const k = S.courseSub || "lec"; BIND[k] && BIND[k]();
   },
   people() {
     $$("[data-psub]").forEach(b => (b.onclick = () => { S.peopleSub = b.dataset.psub; render(); }));
@@ -1807,6 +1903,10 @@ function startStaffData() {
     () => { S.staffQuestionsError = true; refresh(); }
   ));
   staffUnsubs.push(B.watchStaff(r => { S.staffList = r; refresh(); }));
+  staffUnsubs.push(B.watchLectureLinks(r => { S.links = r; refresh(); }, () => {}));
+  staffUnsubs.push(B.watchSurveys(r => { S.surveys = r; refresh(); }));
+  staffUnsubs.push(B.watchCerts(r => { S.certs = r; refresh(); }));
+  staffUnsubs.push(B.watchPurgeLog(r => { S.purgeLog = r; refresh(); }));
   staffUnsubs.push(B.watchOnlineCodes(r => { S.onlineCodes = r; S.onlineCodesError = false; refresh(); }, () => { S.onlineCodesError = true; refresh(); }));
   restartScores();
 }
@@ -1887,6 +1987,9 @@ function startProfileData() {
       if (before !== null && now > before && S.role === "p") { const l = todayLecture(); celebrate("출석 완료", l ? `${l.n}강 · ${fmtDate(l.date)}` : "출석이 기록됐어요", `${now} / ${LECTURES.length}강`); }
       refresh();
     }));
+    unsubs.push(B.watchLectureLinks(r => { S.links = r; refresh(); }, () => {}));
+    unsubs.push(B.watchMySurveys(r => { S.mySurveys = r; refresh(); }));
+    if (S.profile?.no) B.getCert(S.profile.no).then(c => { S.myCert = c; refresh(); }).catch(() => {});
     unsubs.push(B.watchMyDeepApp(app => {
       const changed = (app?.status === "selected") !== (S.deepApp?.status === "selected");
       S.deepApp = app;
@@ -1929,6 +2032,18 @@ function connectionError(retry) {
   $("#retryConnection").onclick = retry;
 }
 
+// 수료증 진위 확인 화면(로그인 없음). 발급 대장에 번호가 있으면 가린 이름과 과정만 보여 줌
+async function renderVerify() {
+  const box = (cls, title, body) => `<div class="auth"><section class="card verify ${cls}"><div class="eyebrow">${esc(APP.org)}</div><h2>수료증 진위 확인</h2><p class="small muted" style="margin:0 0 12px">번호 <b class="num">${esc(verifyNo)}</b></p><div class="verify-result"><b>${title}</b>${body}</div><a class="btn ghost block" href="./" style="margin-top:14px">앱으로 가기</a></section></div>`;
+  $("#root").innerHTML = box("", "확인 중…", "");
+  if (!/^BS27-[A-Z0-9]{6}$/.test(verifyNo)) { $("#root").innerHTML = box("bad", "번호 형식이 맞지 않아요", '<p class="small">수료증의 QR을 다시 찍어 주세요.</p>'); return; }
+  try {
+    const c = await B.getCert(verifyNo);
+    $("#root").innerHTML = c
+      ? box("ok", "발급 기록이 있어요", `<dl class="facts"><dt>성명</dt><dd data-noi18n>${esc(c.name)}</dd><dt>과정</dt><dd>${esc(APP.year + " " + APP.name + " · " + APP.cohortName)} ${esc(c.course)}</dd><dt>발급</dt><dd>${esc(APP.org)}</dd></dl><p class="small muted" style="margin:8px 0 0">이름 일부는 개인정보 보호를 위해 가렸어요.</p>`)
+      : box("bad", "발급 기록이 없어요", '<p class="small">번호를 다시 확인하거나 발급 기관에 문의해 주세요. 보관 기간이 지나 기록을 파기했을 수도 있어요.</p>');
+  } catch { $("#root").innerHTML = box("bad", "확인하지 못했어요", '<p class="small">연결을 확인한 뒤 다시 열어 주세요.</p>'); }
+}
 async function boot() {
   initCompat();
   initI18n();
@@ -1945,6 +2060,7 @@ async function boot() {
     }
     return;
   }
+  if (verifyNo) { $("#splash")?.remove(); return renderVerify(); }
   let first = true;
   const finishSplash = () => {
     if (!first) return;
@@ -1955,7 +2071,7 @@ async function boot() {
     closeSheet(); stopAll(); stopScanner(); prevAttCount = null;
     Object.assign(S, {
       user: null, profile: null, staff: false, lectures: scheduledLectures(), deepDeadline: null, onlineStatus: "", onlineSending: false,
-      myAtt: [], notices: [], deepApp: null, myQs: [], reads: new Set(), inboxError: false, noticesError: false,
+      myAtt: [], notices: [], deepApp: null, myQs: [], reads: new Set(), inboxError: false, noticesError: false, links: {}, mySurveys: [], myCert: null, surveys: [], certs: [], purgeLog: [],
       users: [], pendingApprovals: [], allAtt: [], deepApps: [], questions: [], scores: [], staffList: [], chat: [], scanLecture: null,
       myQuestionsError: false, staffQuestionsError: false, helpDraft: "", helpRequest: null, helpSending: false,
       answerDrafts: {}, answerErrors: {}, answerSending: new Set(), helpFilter: "open", helpLimit: 25

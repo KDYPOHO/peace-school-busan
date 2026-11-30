@@ -117,6 +117,56 @@ test('운영진이 켠 온라인 확인 코드는 참가자가 읽을 수 없고
   await assertSucceeds(attend(bob, 'bob', 1));
 });
 
+test('강의 자료 링크는 운영진만 https 주소로 등록하고 승인된 참가자가 본다', async () => {
+  const alice = db('alice'), staff = db('operator-one');
+  const link = (store, data) => setDoc(doc(store, 'lectureLinks', '1'), { at: serverTimestamp(), by: 'operator-one', ...data });
+  await assertFails(setDoc(doc(alice, 'lectureLinks', '1'), { material: 'https://example.org/a', replay: '', at: serverTimestamp(), by: 'alice' }));
+  await assertFails(link(staff, { material: 'http://example.org/a', replay: '' }));
+  await assertFails(link(staff, { material: 'javascript:alert(1)', replay: '' }));
+  await assertFails(setDoc(doc(staff, 'lectureLinks', '7'), { material: '', replay: '', at: serverTimestamp(), by: 'operator-one' }));
+  await assertSucceeds(link(staff, { material: 'https://example.org/a', replay: 'https://example.org/r' }));
+  assert.equal((await assertSucceeds(getDoc(doc(alice, 'lectureLinks', '1')))).data().replay, 'https://example.org/r');
+  await assertFails(getDoc(doc(db('stranger'), 'lectureLinks', '1')));
+});
+
+test('만족도 조사는 출석한 강의에 본인이 한 번만 내고 운영진만 모아 본다', async () => {
+  const alice = db('alice'), bob = db('bob'), staff = db('operator-one');
+  const answer = (store, uid, n, a = [5, 4, 3, 4, 5]) => setDoc(doc(store, 'surveys', n + '_' + uid), { uid, lecture: n, a, at: serverTimestamp() });
+  await assertFails(answer(alice, 'alice', 1));
+  await assertSucceeds(attend(alice, 'alice', 1));
+  await assertFails(answer(alice, 'alice', 1, [5, 4, 3, 4]));
+  await assertFails(answer(alice, 'alice', 1, [6, 4, 3, 4, 5]));
+  await assertFails(answer(bob, 'alice', 1));
+  await assertSucceeds(answer(alice, 'alice', 1));
+  await assertFails(answer(alice, 'alice', 1, [1, 1, 1, 1, 1]));
+  await assertFails(getDoc(doc(bob, 'surveys', '1_alice')));
+  await assertFails(getDocs(collection(alice, 'surveys')));
+  assert.equal((await assertSucceeds(getDocs(query(collection(alice, 'surveys'), where('uid', '==', 'alice'))))).size, 1);
+  assert.equal((await assertSucceeds(getDocs(collection(staff, 'surveys')))).size, 1);
+});
+
+test('수료증 발급 대장은 번호로 누구나 한 건만 확인하고 운영진만 등록한다', async () => {
+  const staff = db('operator-one'), alice = db('alice'), guest = env.unauthenticatedContext().firestore();
+  const cert = (store, no, by = 'operator-one') => setDoc(doc(store, 'certs', no), { name: '김*늘', course: '기본과정 (5강)', year: 2027, issuedAt: serverTimestamp(), by });
+  await assertFails(cert(alice, 'BS27-ALICE1', 'alice'));
+  await assertFails(cert(staff, 'bad-number'));
+  await assertSucceeds(cert(staff, 'BS27-ALICE1'));
+  assert.equal((await assertSucceeds(getDoc(doc(guest, 'certs', 'BS27-ALICE1')))).data().name, '김*늘');
+  await assertSucceeds(getDoc(doc(guest, 'certs', 'BS27-NONE00')));
+  await assertFails(getDocs(collection(guest, 'certs')));
+  await assertFails(getDocs(collection(alice, 'certs')));
+});
+
+test('파기 기록은 관리자만 남기고 운영진만 본다', async () => {
+  await fixture(admin => setDoc(doc(admin, 'staff', 'operator-staff'), { label: '가상 운영진', role: 'staff' }));
+  const log = (store, by) => setDoc(doc(collection(store, 'purgeLog')), { at: serverTimestamp(), by, counts: { users: 1 }, until: '2028-08-15' });
+  await assertFails(log(db('alice'), 'alice'));
+  await assertFails(log(db('operator-staff'), 'operator-staff'));
+  await assertSucceeds(log(db('operator-one'), 'operator-one'));
+  await assertSucceeds(getDocs(collection(db('operator-staff'), 'purgeLog')));
+  await assertFails(getDocs(collection(db('alice'), 'purgeLog')));
+});
+
 test('두 기기와 운영진이 같은 출석을 처리해도 회차 문서는 하나만 남는다', async () => {
   const clients = [['alice', 'online'], ['alice', 'online'], ['operator-one', 'qr']];
   const results = await Promise.all(clients.map(([account, method]) => {

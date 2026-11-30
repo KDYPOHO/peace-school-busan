@@ -58,8 +58,17 @@ export function demoSeed() {
   prelimResult(Object.values(scores)).finalists.forEach(team => ["demo_judge", "demo_judge2"].forEach((judge, jn) => {
     scores[`본선_${team}_${judge}`] = { round: "본선", team, judge, at: DEMO_NOW, crit: crit(team, jn, "본선") };
   }));
+  // 시연용 만족도 응답(가상): 1·2강 출석자 일부. 시연 참가자는 1강만 응답해 2강 조사가 보이게 둠
+  const surveys = {};
+  Object.values(attendance).forEach((x, i) => {
+    if (x.lecture > 2 || i % 3 === 2) return;
+    if (x.uid === DEMO_ACCOUNTS.p.uid && x.lecture === 2) return;
+    surveys[`${x.lecture}_${x.uid}`] = { uid: x.uid, lecture: x.lecture, a: [4 + (i % 2), 4 + ((i >> 1) % 2), 3 + (i % 3 ? 1 : 0) + (i % 5 ? 0 : 1), 4 - (i % 4 ? 0 : 1), 5 - (i % 3 ? 0 : 1)], at: DEMO_NOW };
+  });
   return {
     me: null,
+    surveys,
+    links: { 1: { material: "https://example.org/peace-school/1", replay: "https://example.org/peace-school/1/replay" }, 2: { material: "https://example.org/peace-school/2", replay: "" } },
     staff: {
       [DEMO_ACCOUNTS.a.uid]: { label: "시연 관리자", role: "admin" },
       demo_staff: { label: "시연 운영진", role: "staff" },

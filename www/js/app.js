@@ -1692,7 +1692,7 @@ const BIND = {
     $$("[data-theme-set]").forEach(b => (b.onclick = () => { LS.set("theme", b.dataset.themeSet); applyPrefs(); render(); }));
     $("#cpUid").onclick = () => copyText(S.user.uid, "계정 ID를 복사했어요");
     $("#pvBtn2").onclick = privacySheet; $("#tmBtn2").onclick = termsSheet; $("#pmBtn2").onclick = permSheet; $("#dlBtn").onclick = myDataExport;
-    $("#outBtn").onclick = async () => { if (await confirmSheet("로그아웃할까요?", "다시 들어오려면 이메일과 비밀번호가 필요해요.", "로그아웃")) B.signOut(); };
+    $("#outBtn").onclick = async () => { if (await confirmSheet("로그아웃할까요?", B.seeded ? "시연 첫 화면으로 돌아가요." : "다시 들어오려면 이메일과 비밀번호가 필요해요.", "로그아웃")) B.signOut(); };
     $("#delBtn").onclick = accountRemovalSheet;
   },
   dash() {

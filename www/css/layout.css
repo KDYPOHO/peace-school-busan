@@ -53,3 +53,22 @@ nav.tabs{grid-template-columns:repeat(var(--tabs,5),minmax(0,1fr))}
   nav.tabs button svg{width:20px;height:20px;flex:none}
   nav.tabs button[aria-current="page"]::before{top:10px;bottom:10px}
 }
+
+/* 글자 크기: 태블릿·노트북·PC·Mac은 화면과 눈 사이가 멀어 같은 글자가 작게 보임 (2026. 12. 16. 총괄 지적 "맥북에서 잘 안 보임")
+   rem 기준 글자 전체를 화면 단계에 맞춰 키움. 휴대폰(좁은 화면)은 그대로 16px. 큰 글씨 설정은 단계마다 한 단계 더 키움 */
+html[data-size="medium"]{font-size:106.25%;--t-xs:.8125rem}
+html[data-size="expanded"]{font-size:112.5%;--t-xs:.8125rem}
+html[data-size="medium"] body{font-size:17px}
+html[data-size="expanded"] body{font-size:18px}
+html.large[data-size="medium"],html.large[data-size="expanded"]{font-size:125%}
+html.large[data-size="medium"] body,html.large[data-size="expanded"] body{font-size:20px}
+
+/* 기기별 화면 맞춤 점검(2026. 12. 16.) 반영
+   1) 넓은 화면 참가자 '대화' 탭: 짧은 '사회적 대화' 안내 카드가 옆 카드 높이만큼 늘어나 빈 공간이 생김 → 안내 카드는 한 줄 전체(띠)로 */
+@media (min-width:768px){
+  main[data-view="dlg"] > section:first-child{grid-column:1 / -1}
+  /* 3) 넓은 화면에서는 가로로 숨어 있던 칩(자주 묻는 질문·알림 구분)을 줄바꿈해 모두 보이게 */
+  .chips.scroll{flex-wrap:wrap;overflow-x:visible}
+}
+/* 2) 홈 바로가기 '문의' 칸: 알림 점을 위한 span이 줄 높이(28px)를 만들어 글자가 다른 칸보다 아래로 내려감 → 아이콘 높이에 맞춤 */
+.quick button > span{line-height:0}

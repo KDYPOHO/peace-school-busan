@@ -221,17 +221,20 @@ test("오래된 WebView 대비: 묶지 않고 바로 불러오는 문서 화면�
   }
 });
 
-test("인쇄: 종이는 A4·여백 15mm로 정하고, 인쇄 결과가 화면 설정에 따라 달라지지 않게 기준 글자 크기를 고정한다", () => {
-  // 계획(안) 5장 '수료증 발급': 화면 보기와 인쇄를 나눈다. 인쇄는 화면 폭과 무관하게 같은 결과여야 한다.
+test("인쇄: 수료증은 실제 상장 크기(A4 세로) 한 장에 맞추고, 인쇄 결과가 화면 설정에 따라 달라지지 않게 기준 글자 크기를 고정한다", () => {
+  // 총괄 지시(2026. 12. 16.): 수료증은 실제 상장 크기 A4 세로(210×297mm)로 인쇄한다. 인쇄는 화면 폭과 무관하게 같은 결과여야 한다.
   const paper = rules["layout.css"].filter(rule => rule.at && /^@page\b/.test(rule.selector));
   assert.equal(paper.length, 1, "@page 규칙은 하나");
-  assert.match(css["layout.css"].replace(/\/\*[\s\S]*?\*\//g, ""), /@page\s*\{\s*size\s*:\s*A4\s*;\s*margin\s*:\s*15mm\s*;?\s*\}/, "종이 크기와 여백");
+  assert.match(css["layout.css"].replace(/\/\*[\s\S]*?\*\//g, ""), /@page\s*\{\s*size\s*:\s*A4 portrait\s*;\s*margin\s*:\s*0\s*;?\s*\}/, "앱 화면의 종이: A4 세로, 여백 0 (수료증이 종이를 가득 채운다)");
+  // 처리방침·약관은 여러 쪽이라 쪽마다 종이 여백(15mm)이 있어야 한다. 종이 규칙(@page)은 화면별로 나눠 적을 수 없어, 문서 화면이 배치 층 바로 뒤에 자기 여백을 적는다
+  for (const page of ["www/privacy.html", "www/terms.html"]) assert.match(read(page), /href="css\/layout\.css"><style>@page\{size:A4 portrait;margin:15mm\}<\/style>/, `${page}: 문서 화면의 종이 여백 15mm`);
+  assert.ok(!/@page/.test(read("www/index.html")), "앱 화면은 배치 층의 종이 규칙을 그대로 쓴다");
   const print = rules["layout.css"].filter(rule => rule.media.some(m => /^@media print$/.test(m)));
   const decl = (selector, prop) => { const rule = print.find(r => r.selector.split(",").map(x => x.trim()).includes(selector)); return rule ? (rule.decls.find(([p]) => p === prop) || [])[1] : undefined; };
   assert.equal(decl("html.large", "font-size"), "16px", "큰 글씨 설정이어도 인쇄의 기준 글자 크기는 16px");
   assert.equal(decl("html.large body", "font-size"), "16px", "큰 글씨 설정이어도 인쇄의 본문 글자 크기는 16px");
   assert.equal(decl("#printHost .cert", "animation"), "none", "인쇄할 수료증은 움직이지 않는다 (나타나는 움직임의 첫 장면은 투명)");
-  assert.equal(decl("#printHost .cert", "max-width"), "180mm", "수료증은 종이 폭(210mm - 여백 30mm) 안에");
+  assert.deepEqual([decl("#printHost .cert", "width"), decl("#printHost .cert", "height"), decl("#printHost .cert", "max-width")], ["210mm", "297mm", "none"], "수료증은 A4 세로 한 장 크기");
   // 앱 화면은 수료증만, 수료증 진위 확인 화면과 문서 화면은 내용을 그대로 찍는다
   assert.ok(print.some(rule => rule.selector === 'html:not([data-page="verify"]) body:not(.doc) > *:not(#printHost)' && rule.decls.some(([p, v]) => p === "display" && v === "none")), "앱 화면에서 수료증 밖의 것을 감추는 규칙");
 });

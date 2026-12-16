@@ -1191,7 +1191,7 @@ const VIEWS = {
       ${cardH("수료증", issued ? '<span class="pill p-ok">발급 완료</span>' : ok ? '<span class="pill p-ok">발급 예정</span>' : '<span class="pill p-mute">미리보기</span>')}
       <p class="small muted" style="margin:0 0 12px">${issued ? "인쇄하거나 PDF로 저장할 수 있어요." : ok ? `수료식(${fmtDate(lastCourseLecture().date)}) 날 자동으로 발급돼요.` : `${PASS_COUNT}강 이상 출석하면 이 수료증이 발급돼요.`}</p>
       ${certHtml(p, !issued)}
-      ${issued && S.myCert ? `<div class="verify-box"><div class="vqr" role="img" aria-label="수료증 진위 확인 QR">${qrSvg(APP.verifyUrl + encodeURIComponent(p.no))}</div><div class="small"><b>진위 확인</b><br><span class="muted">QR을 찍거나 아래 주소에서 발급 여부를 확인할 수 있어요.</span><br><span class="muted" style="overflow-wrap:anywhere">${esc(APP.verifyUrl + p.no)}</span></div></div>` : issued ? '<p class="small muted" style="margin:10px 0 0">발급 대장 등록 후 진위 확인 QR이 표시돼요.</p>' : ""}
+      ${issued && S.myCert ? `<div class="verify-box"><div class="small"><b>진위 확인</b><br><span class="muted">아래 주소에서 발급 여부를 확인할 수 있어요.</span><br><span class="muted" style="overflow-wrap:anywhere">${esc(APP.verifyUrl + p.no)}</span></div></div>` : ""}
       ${issued ? '<button class="btn gold block" style="margin-top:12px" id="printBtn">수료증 인쇄 · PDF 저장</button>' : ""}
     </section>
     <section class="card" data-sec="settings">
@@ -1310,11 +1310,11 @@ const VIEWS = {
       <tbody id="certList">${[...passed].sort((a, b) => String(a.name).localeCompare(String(b.name), "ko")).map(u => `<tr${cur && cur.uid === u.uid ? ' aria-current="true"' : ""}><th scope="row">${preview ? `<button type="button" class="row-pick" data-cert="${esc(u.uid)}"><span data-noi18n>${esc(u.name)}</span></button>` : `<span data-noi18n>${esc(u.name)}</span>`}</th><td class="num">${esc(u.no)}</td><td class="r num">${attOf(u.uid).length}/${LECTURES.length}</td><td>${issuedSet.has(u.no) ? '<span class="pill p-ok">등록됨</span>' : '<span class="pill p-mute">미등록</span>'}</td></tr>`).join("")}</tbody></table></div>` : '<p class="small muted" style="margin:12px 0 0">아직 수료 요건을 채운 참가자가 없어요.</p>';
     const certBox = `<section class="card${preview ? " pane-list" : ""}">
       ${cardH("수료증 발급 대장", `<span class="pill ${notIssued.length ? "p-warn" : "p-ok"}">${issuedSet.size}건 등록</span>`)}
-      <p class="small muted" style="margin:0 0 10px">수료 요건 충족 ${passed.length}명 중 미등록 ${notIssued.length}명. 등록하면 수료증에 진위 확인 QR이 생기고, 누구나 번호로 발급 여부(이름 일부 가림)를 확인할 수 있어요.</p>
+      <p class="small muted" style="margin:0 0 10px">수료 요건 충족 ${passed.length}명 중 미등록 ${notIssued.length}명. 등록하면 누구나 수강번호로 발급 여부(이름 일부 가림)를 확인할 수 있어요.</p>
       <button class="btn block" type="button" id="issueCerts" ${notIssued.length && courseEnded() ? "" : "disabled"}>${courseEnded() ? `미등록 ${notIssued.length}명 발급 등록` : `수료식(${fmtDate(lastCourseLecture().date)}) 후 등록할 수 있어요`}</button>${ledger}
     </section>`;
     const certCard = !preview ? certBox : split("cert", certBox, "수료증 미리보기", cur
-      ? `<h2><span data-noi18n>${esc(cur.name)}</span></h2><p class="small muted" style="margin:0 0 12px"><span class="num">${esc(cur.no)}</span> · <span>${issuedSet.has(cur.no) ? "발급 대장에 등록됨" : courseEnded() ? "발급 대장 미등록" : "수료식 뒤 발급 예정"}</span></p>${certHtml(cur, !courseEnded(), issuedSet.has(cur.no))}`
+      ? `<h2><span data-noi18n>${esc(cur.name)}</span></h2><p class="small muted" style="margin:0 0 12px"><span class="num">${esc(cur.no)}</span> · <span>${issuedSet.has(cur.no) ? "발급 대장에 등록됨" : courseEnded() ? "발급 대장 미등록" : "수료식 뒤 발급 예정"}</span></p>${certHtml(cur, !courseEnded())}`
       : empty("cert", "참가자를 골라 주세요", "표에서 이름을 누르면 여기에 수료증이 미리 보여요."));
     const purgeCard = `<section class="card">
       ${cardH("보관 기간과 파기", `<span class="pill ${daysLeft > 0 ? "p-mute" : "p-bad"}">${daysLeft > 0 ? `D-${daysLeft}` : "기한 지남"}</span>`)}
@@ -1693,8 +1693,7 @@ function deepForm() {
     } catch (e2) { console.error(e2); err("저장하지 못했어요. 다시 시도해 주세요."); }
   };
 }
-// qr: 진위 확인 QR을 넣을지. 본인 수료증은 발급 대장에 등록된 뒤(S.myCert), 운영진의 미리보기는 등록된 참가자만.
-function certHtml(p, locked, qr = !!S.myCert) {
+function certHtml(p, locked) {
   const end = lastCourseLecture().date.split("-").map(Number);
   return `<div class="cert ${locked ? "locked" : ""}" data-noi18n>
     <div class="watermark"><img src="img/symbol.png" alt=""></div>
@@ -1703,8 +1702,7 @@ function certHtml(p, locked, qr = !!S.myCert) {
     <div class="who">성&emsp;&emsp;명 : <span data-noi18n>${esc(p.name)}</span><br>${p.org ? `소&emsp;&emsp;속 : ${esc(p.org)}<br>` : ""}과&emsp;&emsp;정 : 기본과정 (${LECTURES.length}강)</div>
     <p>위 사람은 ${esc(APP.org)}가 주관하고 ${esc(APP.partner)}가 운영에 협력한 「${APP.year} ${esc(APP.name)} · ${esc(APP.cohortName)}」 기본과정을 성실히 이수하였기에 이 증서를 수여합니다.</p>
     <div class="date">${end[0]}년 ${end[1]}월 ${end[2]}일</div>
-    <div class="issuer"><img src="img/symbol.png" alt="">${esc(APP.org)}</div>
-    ${!locked && qr ? `<div class="cert-qr" aria-hidden="true">${qrSvg(APP.verifyUrl + encodeURIComponent(p.no))}<span>진위 확인</span></div>` : ""}
+    <div class="issuer"><img src="img/symbol.png" alt="">${esc(APP.certIssuer)}</div>
   </div>`;
 }
 function printCert(p) {
@@ -3028,13 +3026,13 @@ function connectionError(retry) {
 // 수료증 진위 확인 화면(로그인 없음). 발급 대장에 번호가 있으면 가린 이름과 과정만 보여 줌
 async function renderVerify() {
   document.documentElement.dataset.page = "verify";   // 인쇄 규칙(css/layout.css)이 이 화면에서는 확인 결과 카드를 그대로 찍는다
-  const box = (cls, title, body) => `<div class="auth"><section class="card verify ${cls}"><div class="eyebrow">${esc(APP.org)}</div><h2>수료증 진위 확인</h2><p class="small muted" style="margin:0 0 12px">번호 <b class="num">${esc(verifyNo)}</b></p><div class="verify-result"><b>${title}</b>${body}</div><a class="btn ghost block" href="./" style="margin-top:14px">앱으로 가기</a></section></div>`;
+  const box = (cls, title, body) => `<div class="auth"><section class="card verify ${cls}"><div class="eyebrow">${esc(APP.certIssuer)}</div><h2>수료증 진위 확인</h2><p class="small muted" style="margin:0 0 12px">번호 <b class="num">${esc(verifyNo)}</b></p><div class="verify-result"><b>${title}</b>${body}</div><a class="btn ghost block" href="./" style="margin-top:14px">앱으로 가기</a></section></div>`;
   $("#root").innerHTML = box("", "확인 중…", "");
   if (!/^BS27-[A-Z0-9]{6}$/.test(verifyNo)) { $("#root").innerHTML = box("bad", "번호 형식이 맞지 않아요", '<p class="small">수료증의 QR을 다시 찍어 주세요.</p>'); return; }
   try {
     const c = await B.getCert(verifyNo);
     $("#root").innerHTML = c
-      ? box("ok", "발급 기록이 있어요", `<dl class="facts"><dt>성명</dt><dd data-noi18n>${esc(c.name)}</dd><dt>과정</dt><dd>${esc(APP.year + " " + APP.name + " · " + APP.cohortName)} ${esc(c.course)}</dd><dt>발급</dt><dd>${esc(APP.org)}</dd></dl><p class="small muted" style="margin:8px 0 0">이름 일부는 개인정보 보호를 위해 가렸어요.</p>`)
+      ? box("ok", "발급 기록이 있어요", `<dl class="facts"><dt>성명</dt><dd data-noi18n>${esc(c.name)}</dd><dt>과정</dt><dd>${esc(APP.year + " " + APP.name + " · " + APP.cohortName)} ${esc(c.course)}</dd><dt>발급</dt><dd>${esc(APP.certIssuer)}</dd></dl><p class="small muted" style="margin:8px 0 0">이름 일부는 개인정보 보호를 위해 가렸어요.</p>`)
       : box("bad", "발급 기록이 없어요", '<p class="small">번호를 다시 확인하거나 발급 기관에 문의해 주세요. 보관 기간이 지나 기록을 파기했을 수도 있어요.</p>');
   } catch { $("#root").innerHTML = box("bad", "확인하지 못했어요", '<p class="small">연결을 확인한 뒤 다시 열어 주세요.</p>'); }
 }

@@ -17,7 +17,7 @@
 //      수강 신청 양식은 넓은 화면에서 입력란 2열. 단계가 바뀌어도 쓰던 내용이 남는지
 //   ⑫ 처리방침·약관: 넓은 화면은 왼쪽 목차(밀어도 자리에 남음) | 본문(최대 720px), 그 밖에는 본문만. 인쇄하면 본문이 나오는지
 //   ⑬ 수료증 진위 확인 화면(주소의 verify=번호): 화면 단계마다 가운데 카드, 인쇄하면 확인 결과만
-//   ⑭ 수료증 인쇄(A4): 화면 폭·큰 글씨·움직임 설정과 무관하게 같은 결과이고, 진위 확인 QR이 확인 주소로 읽히는지
+//   ⑭ 수료증 인쇄: 실제 상장 크기(A4 세로 210×297mm) 한 장이고, 화면 폭·큰 글씨·움직임 설정과 무관하게 같은 결과인지
 //
 // 실행:  PSB_BUILD_MODE=development npm run build:web && npm run test:responsive
 // 선택:  PSB_BROWSERS=chromium,webkit (기본) · PSB_CHROMIUM=<Chromium 실행 파일> · PSB_SIZES=360x800,1440x900
@@ -500,50 +500,27 @@ function measureVerify() {
 }
 // 인쇄할 수료증(#printHost)을 잰다. 인쇄 흉내(print) 상태에서 부른다
 function measurePrintedCert() {
+  window.scrollTo(0, 0);
   const box = el => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom }; };
   const cert = document.querySelector('#printHost .cert'), style = getComputedStyle(cert);
-  const mark = cert.querySelector('.watermark img'), seal = cert.querySelector('.issuer img'), qr = cert.querySelector('.cert-qr svg');
+  const mark = cert.querySelector('.watermark img'), seal = cert.querySelector('.issuer img');
   // 그림 상자가 원본과 다른 비율이어도 object-fit: contain이면 그림은 원본 비율로 그려진다
   const ratio = img => ({ shown: getComputedStyle(img).objectFit === 'contain' ? img.naturalWidth / img.naturalHeight : img.getBoundingClientRect().width / img.getBoundingClientRect().height, natural: img.naturalWidth / img.naturalHeight });
   return {
-    vw: window.innerWidth,
     shown: [...document.body.children].filter(el => getComputedStyle(el).display !== 'none').map(el => el.id || el.tagName.toLowerCase()),
     rootFont: getComputedStyle(document.documentElement).fontSize, bodyFont: getComputedStyle(document.body).fontSize,
     cert: box(cert), animation: style.animationName, opacity: style.opacity, transform: style.transform, shadow: style.boxShadow, gleam: getComputedStyle(cert, '::before').display,
     mark: box(mark), markRatio: ratio(mark), seal: box(seal), sealRatio: ratio(seal),
-    qr: qr ? box(qr) : null, qrMarkup: qr ? new XMLSerializer().serializeToString(qr) : '',
+    // 수료증에 적힌 것(번호 · 제목 · 성명과 과정 · 본문 · 날짜 · 발급 기관)의 자리
+    parts: ['.no', 'h4', '.who', 'p', '.date', '.issuer'].map(selector => box(cert.querySelector(selector))),
+    qr: cert.querySelectorAll('.cert-qr, svg').length,
+    issuer: cert.querySelector('.issuer').textContent.trim(),
     text: cert.textContent.replace(/\s+/g, ' ')
   };
 }
 const MM = 96 / 25.4;   // 화면 규칙에서 1mm = 96/25.4px
 // PDF에서 만든 시각만 지운다 (같은 내용을 찍었다면 나머지는 한 글자도 다르지 않아야 한다)
 const pdfBody = bytes => bytes.toString('latin1').replace(/\/(CreationDate|ModDate)\s*\(D:[^)]*\)/g, '');
-
-// QR 그림(SVG)을 읽어 담긴 글자를 돌려준다. 앱이 출석 스캔에 쓰는 html5-qrcode로, 따로 연 탭에서 그림을 그려 읽는다.
-// 읽기는 그림에만 달린 일이라 Chromium이 있으면 Chromium에서 한다 (다른 브라우저에서 만든 그림도 같은 방법으로 읽는다)
-async function readQr(engine, markup) {
-  const context = await (browsers.chromium || browsers[engine]).newContext();
-  try {
-    await context.route('**/*', route => (new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()));
-    const reader = await context.newPage();
-    await reader.goto(`${origin}/terms.html`, { waitUntil: 'domcontentloaded' });
-    await reader.addScriptTag({ path: resolve('node_modules/html5-qrcode/html5-qrcode.min.js') });
-    return await reader.evaluate(async svg => {
-      const size = 600, pad = 72;   // 둘레에 흰 여백을 두고 크게 그린다
-      const image = new Image();
-      await new Promise((done, fail) => { image.onload = done; image.onerror = () => fail(new Error('QR 그림을 열지 못함')); image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace('<svg ', `<svg width="${size}" height="${size}" `)); });
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = size + pad * 2;
-      const pen = canvas.getContext('2d');
-      pen.fillStyle = '#fff'; pen.fillRect(0, 0, canvas.width, canvas.height);
-      pen.drawImage(image, pad, pad, size, size);
-      const blob = await new Promise(done => canvas.toBlob(done, 'image/png'));
-      const host = document.createElement('div');
-      host.id = 'qrHost'; host.hidden = true; document.body.appendChild(host);
-      return new window.Html5Qrcode('qrHost').scanFile(new File([blob], 'qr.png', { type: 'image/png' }), false);
-    }, markup);
-  } finally { await context.close(); }
-}
 
 // 한 역할로 들어가 화면들을 차례로 열고 공통 확인(넘침·잘림·틀·빈 칸·2분할·창)을 한다
 async function walk(engine, screen, role, list, query) {
@@ -839,11 +816,12 @@ for (const engine of engines) {
     }
   });
 
-  // 수료증 인쇄 (계획(안) 5장 '수료증 발급'): 화면 보기와 인쇄(A4)를 나눈다. 인쇄 결과는 화면 폭·큰 글씨·움직임 설정과 무관하게 같아야 하고,
-  // 진위 확인 QR은 확인 주소로 읽혀야 한다. 종이에 찍은 QR을 사진기로 읽는 일은 사람이 확인한다 (docs/RESPONSIVE.ko.md).
-  test(`${engine}: 수료증 인쇄는 화면 폭과 무관하게 같은 결과이고 QR은 진위 확인 주소로 읽힌다`, async () => {
+  // 수료증 인쇄 (계획(안) 5장 '수료증 발급', 총괄 지시 2026. 12. 16.): 화면 보기와 인쇄를 나눈다. 인쇄는 실제 상장 크기(A4 세로 210×297mm) 한 장이고,
+  // 화면 폭·큰 글씨·움직임 설정과 무관하게 같은 결과여야 한다. 진위 확인 QR은 넣지 않는다. 실제 상장 용지에 찍어 보는 일은 사람이 확인한다 (docs/RESPONSIVE.ko.md).
+  test(`${engine}: 수료증 인쇄는 실제 상장 크기(A4 세로) 한 장이고 화면 폭과 무관하게 같은 결과다`, async () => {
     const lastDay = LECTURES.map(lecture => lecture.date).sort().pop();
     const ended = Date.parse(`${lastDay}T23:00:00+09:00`);   // 과정 마지막 날 밤: 수료증이 발급된 뒤
+    const PARTS = ['번호', '제목', '성명·과정', '본문', '날짜', '발급 기관'];
     const pdfs = [];
     // [폭, 높이, 큰 글씨 설정, 움직임 허용]
     for (const [width, height, large, motion] of [[390, 844, false, false], [820, 1180, true, false], [1440, 900, false, true]]) {
@@ -852,7 +830,7 @@ for (const engine of engines) {
       const { context, page, errors } = await enterDemo(engine, screen, 'p');
       try {
         if (motion) await page.emulateMedia({ reducedMotion: 'no-preference' });
-        const no = await page.evaluate(makeGraduate, [PASS_COUNT, MASKED_NAME]);
+        await page.evaluate(makeGraduate, [PASS_COUNT, MASKED_NAME]);
         await reopen(page);
         // 시계를 과정이 끝난 뒤로 옮기고, 인쇄 창은 열지 않고 부른 횟수만 센다
         await page.evaluate(now => { Date.now = () => now; window.print = () => { window.__printed = (window.__printed || 0) + 1; }; }, ended);
@@ -870,24 +848,31 @@ for (const engine of engines) {
         assert.equal(c.animation, 'none', `${where}: 인쇄할 수료증은 움직이지 않아야 함`);
         assert.equal(c.opacity, '1', `${where}: 인쇄할 수료증은 흐리지 않아야 함`);
         assert.equal(c.transform, 'none', `${where}: 인쇄할 수료증은 밀려 있지 않아야 함`);
-        assert.equal(c.shadow, 'none', `${where}: 화면용 테두리 그림자는 찍지 않음`);
         assert.equal(c.gleam, 'none', `${where}: 화면용 반짝임은 찍지 않음`);
-        assert.ok(c.cert.w <= 180 * MM + 1, `${where}: 수료증 폭 ${c.cert.w}px (180mm 이하)`);
-        near(c.cert.x + c.cert.w / 2, c.vw / 2, `${where}: 수료증은 가운데`);
-        // 공식 심벌(바탕·발급 기관): 수료증 테두리 안에, 원본 비율 그대로
-        assert.ok(c.mark.x >= c.cert.x && c.mark.right <= c.cert.right && c.mark.y >= c.cert.y && c.mark.bottom <= c.cert.bottom, `${where}: 바탕 심벌이 수료증 테두리 안에 있어야 함 (심벌 ${c.mark.y}~${c.mark.bottom} · 수료증 ${c.cert.y}~${c.cert.bottom})`);
+        // 실제 상장 크기: A4 세로 한 장(210×297mm)을 가득 채운다 (종이 여백 0)
+        near(c.cert.w, 210 * MM, `${where}: 수료증 폭 (210mm)`); near(c.cert.h, 297 * MM, `${where}: 수료증 높이 (297mm)`);
+        near(c.cert.x, 0, `${where}: 수료증은 종이 왼쪽 끝에서 시작`); near(c.cert.y, 0, `${where}: 수료증은 종이 위쪽 끝에서 시작`);
+        // 테두리 두 줄은 종이 끝에서 13mm 안쪽까지 그린다. 적힌 것은 모두 그 안쪽에, 위에서 아래로 겹치지 않게 있어야 한다
+        assert.match(c.shadow, /inset/, `${where}: 테두리 두 줄(안쪽 그림자)이 있어야 함`);
+        const edge = 13 * MM;
+        c.parts.forEach((part, index) => {
+          assert.ok(part.w > 0 && part.h > 0, `${where}: 수료증의 ${PARTS[index]}이(가) 보여야 함`);
+          assert.ok(part.x >= edge - 1 && part.right <= c.cert.w - edge + 1 && part.y >= edge - 1 && part.bottom <= c.cert.h - edge + 1, `${where}: 수료증의 ${PARTS[index]}은(는) 테두리 안쪽에 있어야 함 (${Math.round(part.x)},${Math.round(part.y)} ~ ${Math.round(part.right)},${Math.round(part.bottom)})`);
+          if (index) assert.ok(part.y >= c.parts[index - 1].bottom - 1, `${where}: 수료증의 ${PARTS[index]}이(가) ${PARTS[index - 1]}과(와) 겹침`);
+        });
+        // 공식 심벌(바탕·발급 기관): 수료증 안에, 원본 비율 그대로
+        assert.ok(c.mark.x >= c.cert.x && c.mark.right <= c.cert.right && c.mark.y >= c.cert.y && c.mark.bottom <= c.cert.bottom, `${where}: 바탕 심벌이 수료증 안에 있어야 함 (심벌 ${c.mark.y}~${c.mark.bottom} · 수료증 ${c.cert.y}~${c.cert.bottom})`);
         near(c.markRatio.shown, c.markRatio.natural, `${where}: 바탕 심벌의 가로세로 비율`, 0.02);
         near(c.sealRatio.shown, c.sealRatio.natural, `${where}: 발급 기관 심벌의 가로세로 비율`, 0.02);
-        // 진위 확인 QR: 종이에서 20mm, 수료증 안에 있고, 확인 주소로 읽힌다
-        assert.ok(c.qr, `${where}: 발급 대장에 오른 수료증에는 진위 확인 QR이 있어야 함`);
-        near(c.qr.w, 20 * MM, `${where}: QR 폭 (20mm)`); near(c.qr.h, 20 * MM, `${where}: QR 높이 (20mm)`);
-        assert.ok(c.qr.x >= c.cert.x && c.qr.right <= c.cert.right && c.qr.y >= c.cert.y && c.qr.bottom <= c.cert.bottom, `${where}: QR이 수료증 안에 있어야 함`);
+        near(c.seal.w, 18 * MM, `${where}: 발급 기관 심벌 상자 폭 (18mm)`);
+        // 발급 기관은 공식 명칭, 진위 확인 QR은 없음
+        assert.equal(c.issuer, APP.certIssuer, `${where}: 발급 기관 명칭`);
+        assert.equal(c.qr, 0, `${where}: 수료증에 QR을 넣지 않음`);
         assert.ok(c.text.includes('수료증') && c.text.includes('시연 참가자'), `${where}: 수료증에 이름이 있어야 함`);
-        assert.equal(await readQr(engine, c.qrMarkup), APP.verifyUrl + no, `${where}: QR에 담긴 주소`);
 
         // 같은 종이: A4 한 쪽, 화면 폭이 달라도 한 글자도 다르지 않은 PDF (PDF 만들기는 Chromium만 된다)
         if (engine === 'chromium') {
-          const pdf = await page.pdf({ preferCSSPageSize: true });
+          const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
           const body = pdfBody(pdf), paper = /\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/.exec(body);
           assert.ok(paper, `${where}: PDF의 종이 크기를 읽지 못함`);
           near(Number(paper[1]), 595.28, `${where}: 종이 폭 (A4 210mm = 595.28pt)`); near(Number(paper[2]), 841.89, `${where}: 종이 높이 (A4 297mm = 841.89pt)`);
@@ -1424,7 +1409,7 @@ for (const engine of engines) {
           assert.deepEqual([ledger.picks, ledger.split], expanded ? [6, 'cert'] : [0, ''], `${where}: 미리보기 칸은 넓은 화면에만`);
         }
         if (expanded) {
-          // 이름을 누르면 오른쪽에 수료증이 미리 보이고, 주소에 남는다. 수료식 전이라 잠긴 미리보기이고 진위 확인 QR은 없다.
+          // 이름을 누르면 오른쪽에 수료증이 미리 보이고, 주소에 남는다. 수료식 전이라 잠긴 미리보기다.
           let s = await page.evaluate(measureSplit);
           checkSplit(s, 'cert', where);
           assert.equal(s.current, '', `${where}: 처음에는 고른 참가자가 없어야 함`);
@@ -1437,7 +1422,7 @@ for (const engine of engines) {
           assert.ok(s.paneText.includes(name) && s.current.includes(name), `${where}: 고른 참가자 '${name}'의 수료증이 보여야 함 (${s.paneText.slice(0, 40)})`);
           assert.match(s.hash, /^#course:staffs\/.+/, `${where}: 고른 참가자가 주소에 남아야 함`);
           assert.equal(s.focus, 'detailPane', `${where}: 초점은 미리보기 칸으로`);
-          assert.deepEqual([await page.locator('#detailPane .cert.locked').count(), await page.locator('#detailPane .cert-qr').count()], [1, 0], `${where}: 수료식 전에는 잠긴 미리보기, QR 없음`);
+          assert.deepEqual([await page.locator('#detailPane .cert.locked').count(), await page.locator('#detailPane .cert svg').count()], [1, 0], `${where}: 수료식 전에는 잠긴 미리보기, QR 없음`);
           await page.keyboard.press('Escape');
           assert.equal(await page.evaluate(() => !!(document.activeElement && document.activeElement.dataset.cert)), true, `${where}: Esc를 누르면 표의 고른 줄로 돌아가야 함`);
           checkScreen(await page.evaluate(measure), screen, `${where} 미리보기`);

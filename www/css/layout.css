@@ -259,28 +259,36 @@ body.doc h2{scroll-margin-top:24px}
   body.doc > p{grid-column:2;grid-row:2}
 }
 
-/* ---------- 인쇄 (A4, 여백 15mm): 앱에서는 수료증만. 수료증 진위 확인 화면과 처리방침·약관은 내용을 그대로 ---------- */
+/* ---------- 인쇄: 앱에서는 수료증만(실제 상장 크기 A4 세로 한 장). 수료증 진위 확인 화면과 처리방침·약관은 내용을 그대로 ---------- */
 #printHost{display:none}
-@page{size:A4;margin:15mm}
 @media print{
+  /* 수료증: 실제 상장 크기 A4 세로(210×297mm, 시중 상장 용지 기준) 한 장에 맞춤. 종이 여백을 0으로 두고 수료증이 종이를 가득 채운다.
+     처리방침·약관 화면은 여백 15mm를 쓴다 (privacy.html·terms.html이 이 규칙 뒤에 자기 종이 여백을 따로 정한다) */
+  @page{size:A4 portrait;margin:0}
   /* 인쇄 결과는 화면 폭·큰 글자 설정과 무관하게 같아야 한다: 기준 글자 크기와 높이를 고정 */
   html,html.large{font-size:16px}
   html.large body{font-size:16px}
-  html,body{height:auto}
+  html,body{height:auto;margin:0;padding:0}
   body{overflow:visible;background:#fff}
   html:not([data-page="verify"]) body:not(.doc) > *:not(#printHost){display:none}
   #printHost{display:block}
-  /* 수료증: 종이 폭(180mm)에 맞추고, 화면용 테두리 그림자·반짝임·나타나는 움직임은 빼고 찍는다 */
-  #printHost .cert{box-shadow:none;margin:0 auto;max-width:180mm;font-size:13pt;animation:none}
+  /* 테두리 두 줄(종이 끝에서 10~11mm, 12.5~13mm)은 안쪽 그림자로 그리고, 화면용 반짝임·나타나는 움직임은 빼고 찍는다 */
+  #printHost .cert{box-sizing:border-box;width:210mm;height:297mm;max-width:none;margin:0;border:0;border-radius:0;
+    padding:30mm 26mm 26mm;display:flex;flex-direction:column;font-size:14pt;overflow:hidden;
+    box-shadow:inset 0 0 0 10mm #FFFDF7,inset 0 0 0 11mm #C9AE72,inset 0 0 0 12.5mm #FFFDF7,inset 0 0 0 13mm #C9AE72;
+    -webkit-print-color-adjust:exact;print-color-adjust:exact;animation:none;break-inside:avoid;page-break-inside:avoid}
   #printHost .cert::before{display:none}
-  /* 종이에서는 수료증이 넓고 낮아진다. 바탕 심벌이 테두리 밖으로 나가지 않게 수료증의 폭 56%·높이 86% 안에 원본 비율로 그린다 */
-  #printHost .watermark img{position:absolute;top:7%;left:22%;width:56%;height:86%;object-fit:contain}
-  /* 진위 확인 QR은 종이에서 20mm로 찍는다 (화면 크기 그대로면 약 12.7mm라 인식 여유가 적다). 흰 테두리 3px은 그대로 */
-  #printHost .cert-qr{width:calc(20mm + 6px)}
-  /* 수료증 진위 확인 화면(<html data-page="verify">): 확인 결과 카드만 가운데에, 단추 없이 */
+  #printHost .cert .no{font-size:11pt}
+  #printHost .cert h4{font-size:40pt;margin:22mm 0 18mm}
+  #printHost .cert .who{font-size:15pt;line-height:2;margin:0 auto 14mm}
+  #printHost .cert p{font-size:15pt;line-height:2.1;margin:0 0 auto;padding:0 4mm;text-align:left}
+  #printHost .cert .date{font-size:15pt;margin:14mm 0 12mm}
+  #printHost .cert .issuer{font-size:20pt;gap:4mm}
+  #printHost .cert .issuer img{width:18mm;height:18mm;object-fit:contain}
+  /* 수료증 진위 확인 화면(<html data-page="verify">): 확인 결과 카드만 가운데에, 단추 없이. 종이 여백이 0이므로 카드 위에 15mm를 둔다 */
   html[data-page="verify"] .phone,html[data-page="verify"] .auth{display:block;height:auto;overflow:visible;padding:0;background:none}
   html[data-page="verify"] .auth::before,html[data-page="verify"] .auth::after{display:none}
-  html[data-page="verify"] .auth > .card{width:auto;max-width:130mm;margin:0 auto;box-shadow:none}
+  html[data-page="verify"] .auth > .card{width:auto;max-width:130mm;margin:15mm auto 0;box-shadow:none}
   html[data-page="verify"] .auth .btn{display:none}
   /* 처리방침·약관: 목차와 아래쪽 이동 링크 없이 본문만 종이 폭에 */
   body.doc{display:block;max-width:none;padding:0}

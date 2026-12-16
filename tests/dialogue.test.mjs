@@ -76,7 +76,7 @@ test("행사 시간표(안): 3시간·4시간, 어느 쪽이든 토론 30분 1�
 
 test("Android 7(Chrome 69)에서 없는 Object.fromEntries를 화면·시연 코드에 쓰지 않음", async () => {
   const { readFile } = await import("node:fs/promises");
-  for (const f of ["www/js/dialogue.js", "www/js/app.js", "www/js/demo-seed.js"]) {
+  for (const f of ["www/js/dialogue.js", "www/js/app.js", "www/js/demo-seed.js", "www/js/backend.js"]) {
     const src = await readFile(new URL(`../${f}`, import.meta.url), "utf8");
     assert.ok(!/Object\.fromEntries\(/.test(src), `${f}에 Object.fromEntries`);
   }

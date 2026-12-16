@@ -197,7 +197,7 @@ async function firebaseBackend(settings, emulator) {
     async checkInOnline(n, code) { return record(api.user.uid, n, "online", null, code); },
     // 운영진: 강의별 온라인 확인 코드 (참가자는 읽을 수 없음)
     async setOnlineCode(n, code) { const ref = doc(db, "onlineCodes", String(n)); if (code) await setDoc(ref, { code, at: ts(), by: api.user.uid }); else await deleteDoc(ref); },
-    watchOnlineCodes(cb, onError) { return onSnapshot(collection(db, "onlineCodes"), s => cb(Object.fromEntries(s.docs.map(d => [Number(d.id), d.data().code]))), () => onError && onError()); },
+    watchOnlineCodes(cb, onError) { return onSnapshot(collection(db, "onlineCodes"), s => cb(fromPairs(s.docs.map(d => [Number(d.id), d.data().code]))), () => onError && onError()); },
     async recordAttendance(uid, n, method) { return record(uid, n, method, api.user.uid); },
     async removeAttendance(uid, n) { await deleteDoc(doc(db, "attendance", `${n}_${uid}`)); },
     watchAllAttendance(cb) {
@@ -330,7 +330,7 @@ async function firebaseBackend(settings, emulator) {
     async setStaffRole(uid, role) { await updateDoc(doc(db, "staff", uid), { role }); },
     async removeStaff(uid) { await deleteDoc(doc(db, "staff", uid)); },
     // F5 강의 자료·다시보기 링크
-    watchLectureLinks(cb, onError) { return onSnapshot(collection(db, "lectureLinks"), s => cb(Object.fromEntries(s.docs.map(d => [Number(d.id), { material: d.data().material || "", replay: d.data().replay || "" }]))), () => onError && onError()); },
+    watchLectureLinks(cb, onError) { return onSnapshot(collection(db, "lectureLinks"), s => cb(fromPairs(s.docs.map(d => [Number(d.id), { material: d.data().material || "", replay: d.data().replay || "" }]))), () => onError && onError()); },
     async setLectureLinks(n, { material = "", replay = "" }) { const ref = doc(db, "lectureLinks", String(n)); if (!material && !replay) await deleteDoc(ref); else await setDoc(ref, { material, replay, at: ts(), by: api.user.uid }); },
     // F6 만족도 조사
     watchMySurveys(cb) { return onSnapshot(query(collection(db, "surveys"), where("uid", "==", api.user.uid)), s => cb(s.docs.map(d => d.data().lecture)), () => cb([])); },
@@ -347,7 +347,7 @@ async function firebaseBackend(settings, emulator) {
     },
     async getCert(no) { const s = await F.getDoc(doc(db, "certs", no)); return s.exists() ? s.data() : null; },
     // F9 심화 팀 편성·방 배정
-    watchDeepAssign(cb) { return onSnapshot(collection(db, "deepAssign"), s => cb(Object.fromEntries(s.docs.map(d => [d.id, { team: d.data().team, room: d.data().room || "" }]))), () => cb({})); },
+    watchDeepAssign(cb) { return onSnapshot(collection(db, "deepAssign"), s => cb(fromPairs(s.docs.map(d => [d.id, { team: d.data().team, room: d.data().room || "" }]))), () => cb({})); },
     watchMyAssign(cb) { return onSnapshot(doc(db, "deepAssign", api.user.uid), s => cb(s.exists() ? { team: s.data().team, room: s.data().room || "" } : null), () => cb(null)); },
     async setDeepAssign(list) {
       for (let i = 0; i < list.length; i += 400) {

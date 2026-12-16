@@ -8,7 +8,7 @@ export const APP = {
   cohortName: "부산 청년 과정",
   org: "민주평화통일자문회의 사무처",          // 주최·주관 (계획서 v5)
   partner: "민주평화통일자문회의 부산지역회의", // 운영 협력
-  version: "1.9.0",
+  version: "2.0.0",
   year: 2027,
   privacyVersion: "2027-04",          // 개인정보 처리방침 버전 (바꾸면 재동의 안내)
   termsVersion: "2027-01",            // 이용약관 버전

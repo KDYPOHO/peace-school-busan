@@ -220,7 +220,7 @@ function render(anim) {
   const tabs = tabList(); if (!tabs.some(([k]) => k === S.tab[S.role])) S.tab[S.role] = tabs[0][0];
   const cur = S.tab[S.role], vk = viewKey();
   const nav = $("#tabs");
-  nav.style.gridTemplateColumns = `repeat(${tabs.length},1fr)`;
+  nav.style.setProperty("--tabs", tabs.length);
   nav.innerHTML = '<span class="ind"></span>' + tabs.map(([k, l, i]) => `<button data-tab="${k}" ${k === cur ? 'aria-current="page"' : ""}>${ic(i)}<span>${l}</span></button>`).join("");
   const v = $("#view");
   v.dataset.view = cur;
@@ -276,6 +276,16 @@ function placeInd() {
   ind.style.left = x + "px"; ind.style.width = w + "px"; lastInd = x;
 }
 window.addEventListener("resize", () => { lastInd = null; placeInd(); });
+// 화면 단계(좁은·중간·넓은)를 <html data-size>에 기록: 배치는 css/layout.css, 시험·스크립트는 이 값을 봄
+const SIZES = [["expanded", matchMedia("(min-width: 840px)")], ["medium", matchMedia("(min-width: 600px)")]];
+function applySize() {
+  const size = (SIZES.find(([, q]) => q.matches) || ["compact"])[0];
+  if (document.documentElement.dataset.size === size) return;
+  document.documentElement.dataset.size = size;
+  lastInd = null; placeInd();
+}
+SIZES.forEach(([, q]) => q.addEventListener ? q.addEventListener("change", applySize) : q.addListener(applySize));
+applySize();
 function animateIn(root) {
   root.querySelectorAll(".bar i").forEach(i => { const w = i.style.width; i.style.transition = "none"; i.style.width = "0%"; void i.offsetWidth; i.style.transition = ""; requestAnimationFrame(() => (i.style.width = w)); });
   root.querySelectorAll(".ring").forEach(r => { const p = r.dataset.p; if (RM) { r.style.setProperty("--p", p); return; } r.style.setProperty("--p", 0); requestAnimationFrame(() => requestAnimationFrame(() => r.style.setProperty("--p", p))); });

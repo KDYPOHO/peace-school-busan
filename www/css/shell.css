@@ -3,7 +3,7 @@ html,body{height:100%}
 body{padding:0!important;margin:0;overflow:hidden;overscroll-behavior:none;touch-action:manipulation}
 main,.auth,.sheet,button,a{touch-action:manipulation}
 .phone{width:100%!important;max-width:560px;margin:0 auto;height:100vh!important;height:100dvh!important;min-height:0!important;border-radius:0!important;border:0!important;box-shadow:none!important}
-@media (min-width:600px){.phone{border-left:1px solid var(--line)!important;border-right:1px solid var(--line)!important}}
+/* 600px 이상 배치는 layout.css */
 .top{padding-top:calc(14px + env(safe-area-inset-top,0px))!important;padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px))}
 main{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .top .seg[hidden]{display:none!important}

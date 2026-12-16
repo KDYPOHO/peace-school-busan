@@ -12,7 +12,8 @@
     "build:web": "node scripts/bundle-web.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:firebase": "npx --yes firebase-tools@14.27.0 emulators:exec --only firestore,auth --project demo-hanbando-school \"node --test --test-concurrency=1 tests/*.firebase.mjs\"",
-    "test:browser": "npx --yes firebase-tools@14.27.0 emulators:exec --only firestore,auth --project demo-hanbando-school \"node --test tests/*.browser.mjs\""
+    "test:browser": "npx --yes firebase-tools@14.27.0 emulators:exec --only firestore,auth --project demo-hanbando-school \"node --test tests/*.browser.mjs\"",
+    "test:layout": "node --test tests/responsive.layout.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.0",

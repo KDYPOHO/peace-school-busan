@@ -1,0 +1,55 @@
+/* 2.0.0 반응형 배치 — 앱 반응형 개발 계획(안) 2026. 12. 11. 3장
+   화면 단계는 Android 창 크기 등급(600·840px)과 같게 나눔
+   - 좁은 화면 (600px 미만): 하단 탭 · 1열 (기존 배치 그대로)
+   - 중간 화면 (600~839px): 왼쪽 세로 메뉴 · 본문 1~2열
+   - 넓은 화면 (840px 이상): 왼쪽 펼침 메뉴 · 본문 최대 1,200px 가운데 정렬
+   메뉴 항목과 순서는 모든 화면에서 같음. 이 파일은 마지막에 불러와 앞의 배치 규칙을 정리함. */
+:root{--rail:88px;--drawer:232px;--content-max:1200px}
+
+/* 모든 화면: 앱 틀이 화면 높이를 끝까지 채움 (넓은 PC 화면 아래 빈 띠 제거) */
+.phone{max-height:none}
+nav.tabs{grid-template-columns:repeat(var(--tabs,5),minmax(0,1fr))}
+
+@media (min-width:600px){
+  .phone{max-width:none;display:grid;grid-template-columns:var(--rail) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);
+         grid-template-areas:"top top" "nav main"}
+  #root > .top{grid-area:top}
+  #root > main{grid-area:main;min-height:0}
+  #root > nav.tabs{grid-area:nav}
+  /* 로그인·가입·진위 확인 등 메뉴가 없는 화면은 전체 칸을 씀 */
+  #root > :not(.top):not(main):not(nav){grid-column:1 / -1;grid-row:1 / -1}
+
+  /* 머리글: 로고는 메뉴 칸과 같은 왼쪽 선, 종 모양은 오른쪽 끝 */
+  .top{padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+  .top .seg{width:100%;max-width:360px}
+
+  /* 세로 메뉴 */
+  nav.tabs{display:flex;flex-direction:column;justify-content:flex-start;gap:4px;overflow-y:auto;
+           margin:0;border-radius:0;border:0;border-right:1px solid var(--glass-line);box-shadow:none;
+           padding:12px 8px calc(12px + env(safe-area-inset-bottom,0px));padding-left:max(8px,env(safe-area-inset-left,0px))}
+  nav.tabs .ind{display:none}
+  nav.tabs button{width:100%;min-height:60px;justify-content:center;gap:4px;padding:8px 4px;border-radius:14px;font-size:.75rem;position:relative}
+  nav.tabs button:hover{background:var(--glass-2)}
+  nav.tabs button[aria-current="page"]{background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--glass-line)}
+  nav.tabs button[aria-current="page"]::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:3px;background:var(--gold)}
+
+  /* 본문: 최대 1,200px 가운데 정렬, 좌우 여백은 화면 폭에 맞춤 */
+  main{padding:20px max(24px,calc((100% - var(--content-max)) / 2)) 28px;
+       padding-right:max(24px,env(safe-area-inset-right,0px),calc((100% - var(--content-max)) / 2))}
+
+  /* 토스트는 하단 탭이 없으므로 아래쪽 가까이 */
+  .toast{bottom:calc(24px + env(safe-area-inset-bottom,0px))}
+}
+
+/* 본문 2열 카드에서 한 줄 전체를 쓸 묶음 (바로가기 4칸이 반쪽에 갇히지 않게) */
+@media (min-width:768px){
+  main > .quick,main > .subseg{grid-column:1 / -1}
+}
+
+@media (min-width:840px){
+  .phone{grid-template-columns:var(--drawer) minmax(0,1fr)}
+  nav.tabs{padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:12px}
+  nav.tabs button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:48px;padding:10px 14px;font-size:.95rem;text-align:start}
+  nav.tabs button svg{width:20px;height:20px;flex:none}
+  nav.tabs button[aria-current="page"]::before{top:10px;bottom:10px}
+}

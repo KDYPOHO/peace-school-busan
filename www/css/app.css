@@ -526,3 +526,31 @@ details[open]>summary::before{transform:rotate(90deg)}
   .splash{display:none}
   .success.out{visibility:hidden}
 }
+
+select{max-width:100%}
+
+/* 사회적 대화(2.0.0) */
+.dlg-timer{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+.dlg-timer b{font-size:1.6rem;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.dlg-timer b.warn,.dlg-bigtime.warn{color:var(--bad)}
+.bars{display:flex;flex-direction:column;gap:10px}
+.bar-row{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:4px 10px;align-items:center}
+.bar-row>span{grid-column:1/-1}
+.bar-row b{text-align:right;font-variant-numeric:tabular-nums}
+.bars.big .bar{height:18px}.bars.big .bar-row>span{font-size:1.05rem}
+.dlg-steps{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:4px 0 0;padding:0}
+.dlg-steps li{font-size:.78rem;padding:4px 10px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+.dlg-steps li.done{color:inherit}
+.dlg-steps li.now{background:var(--brand-2);border-color:var(--brand-2);color:#fff;font-weight:700}
+.check-li{cursor:pointer;align-items:flex-start}
+.check-li input{width:22px;height:22px;margin:2px 4px 0 0;flex:none;accent-color:var(--brand-2)}
+#noteText,#sumText{width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 12px;font:inherit;font-size:.92rem;line-height:1.55;resize:vertical}
+.dlg-sum{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--surface-2);line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
+.dlg-res{border-top:1px solid var(--line);padding:10px 0}
+.dlg-res summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+label.f.mini{font-size:.75rem;min-width:120px}
+label.f.mini select{padding:6px 8px;font-size:.85rem}
+.dlg-big{text-align:center}
+.dlg-big h2{font-size:1.4rem;margin:0 0 10px}
+.dlg-big ol{text-align:left;font-size:1.1rem;line-height:1.7}
+.dlg-bigtime{display:block;font-size:5rem;font-size:min(22vw,9rem);font-variant-numeric:tabular-nums;line-height:1.1;margin:10px 0}

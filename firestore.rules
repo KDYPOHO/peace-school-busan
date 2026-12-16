@@ -409,6 +409,138 @@ service cloud.firestore {
       allow delete: if isStaff() || (canJudge() && resource.data.judge == me());
     }
 
+    // ───────── 사회적 대화(앱 세부 계획서 9장) ─────────
+    // 참여: 운영진이 승인하고 자문위원 인증까지 마친 사람만(익명 없음)
+    function dialogueMember(uid) {
+      let p = /databases/$(database)/documents/users/$(uid);
+      return exists(p) && get(p).data.get('approvalStatus', 'approved') == 'approved'
+        && get(p).data.get('memberType', '') == '자문위원'
+        && get(p).data.get('memberVerified', '') == 'verified';
+    }
+    function inDialogue() { return signedIn() && (isStaff() || dialogueMember(me())); }
+    function dlgPath() { return /databases/$(database)/documents/dialogue/state; }
+    function dlgPhase() { return exists(dlgPath()) ? get(dlgPath()).data.phase : 'setup'; }
+    function topicPath(id) { return /databases/$(database)/documents/topics/$(id); }
+    function choiceTopic(id) { return id is string && exists(topicPath(id)) && get(topicPath(id)).data.kind == 'choice'; }
+    function tablePath(n) { return /databases/$(database)/documents/tables/$(n); }
+    function tableNo(n) { return n in ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']; }
+    // 그 테이블의 진행자(facilitator) 또는 서기(scribe)
+    function tableRole(n) {
+      return tableNo(n) && exists(tablePath(n))
+        && me() in [get(tablePath(n)).data.get('facilitator', ''), get(tablePath(n)).data.get('scribe', '')];
+    }
+    function facilitatorOf(n) {
+      return tableNo(n) && exists(tablePath(n)) && get(tablePath(n)).data.get('facilitator', '') == me();
+    }
+    function stamped() {
+      return request.resource.data.at == request.time && request.resource.data.by == me();
+    }
+
+    // 진행 상태: 준비 → 투표 → 마감·배정 → 토론(30분) → 종료. 운영진만 바꿈
+    match /dialogue/{doc} {
+      allow read: if inDialogue();
+      allow write: if isStaff() && doc == 'state'
+        && request.resource.data.keys().hasOnly(['phase', 'program', 'chosen', 'tally', 'voters', 'startAt', 'at', 'by'])
+        && request.resource.data.phase in ['setup', 'voting', 'closed', 'discussion', 'done']
+        && request.resource.data.get('program', '3h') in ['3h', '4h']
+        && request.resource.data.get('chosen', []) is list && request.resource.data.get('chosen', []).size() <= 12
+        && request.resource.data.get('tally', {}) is map
+        && (request.resource.data.get('startAt', null) == null || request.resource.data.startAt is timestamp)
+        && stamped();
+    }
+    // 토론 주제(고정·선택). 코드에 넣지 않고 운영진이 입력·수정
+    match /topics/{id} {
+      allow read: if inDialogue();
+      allow create, update: if isStaff() && id.matches('^[A-Za-z0-9_-]{1,40}$')
+        && request.resource.data.keys().hasOnly(['title', 'kind', 'order', 'note', 'at', 'by'])
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
+        && request.resource.data.kind in ['fixed', 'choice']
+        && request.resource.data.order is int && request.resource.data.order >= 0 && request.resource.data.order < 100
+        && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 300
+        && stamped();
+      allow delete: if isStaff() && dlgPhase() == 'setup';
+    }
+    // 투표: 1인 1회, 투표 중에만, 서로 다른 선택 주제 3개. 개별 표는 본인·운영진만 봄
+    match /votes/{uid} {
+      allow get: if isStaff() || signedIn() && uid == me();
+      allow list: if isStaff();
+      allow create: if signedIn() && uid == me() && dialogueMember(me()) && dlgPhase() == 'voting'
+        && request.resource.data.keys().hasOnly(['picks', 'at'])
+        && request.resource.data.at == request.time
+        && request.resource.data.picks is list && request.resource.data.picks.size() == 3
+        && request.resource.data.picks[0] != request.resource.data.picks[1]
+        && request.resource.data.picks[0] != request.resource.data.picks[2]
+        && request.resource.data.picks[1] != request.resource.data.picks[2]
+        && choiceTopic(request.resource.data.picks[0])
+        && choiceTopic(request.resource.data.picks[1])
+        && choiceTopic(request.resource.data.picks[2]);
+      // 본인 삭제는 투표 중이 아니거나 계정 삭제(신청서도 함께 지움)일 때만: 다시 투표하는 길을 막음
+      allow delete: if isStaff() || signedIn() && uid == me()
+        && (dlgPhase() != 'voting' || !existsAfter(/databases/$(database)/documents/users/$(me())));
+    }
+    // 테이블: 주제와 진행자·서기(자문위원 중 운영진이 지정). 이름은 넣지 않고 uid만
+    match /tables/{n} {
+      allow read: if inDialogue();
+      allow create, update: if isStaff() && tableNo(n)
+        && request.resource.data.keys().hasOnly(['topicId', 'facilitator', 'scribe', 'at', 'by'])
+        && request.resource.data.topicId is string && exists(topicPath(request.resource.data.topicId))
+        && request.resource.data.facilitator is string && request.resource.data.scribe is string
+        && (request.resource.data.facilitator == '' || dialogueMember(request.resource.data.facilitator))
+        && (request.resource.data.scribe == '' || dialogueMember(request.resource.data.scribe))
+        && stamped();
+      allow delete: if isStaff();
+    }
+    // 내 테이블 배정: 한 사람은 한 테이블만(문서 ID = uid)
+    match /tableAssign/{uid} {
+      allow get: if isStaff() || signedIn() && uid == me();
+      allow list: if isStaff();
+      allow create, update: if isStaff() && dialogueMember(uid)
+        && request.resource.data.keys().hasOnly(['table', 'at', 'by'])
+        && request.resource.data.table is int && request.resource.data.table >= 1 && request.resource.data.table <= 12
+        && stamped();
+      allow delete: if isStaff() || signedIn() && uid == me();
+    }
+    // 서기 메모: 그 테이블 진행자·서기와 운영진만. 발언자 이름은 받지 않음(화면 안내)
+    match /tableNotes/{n} {
+      allow read: if isStaff() || signedIn() && tableRole(n);
+      allow create, update: if tableNo(n) && (isStaff() || dialogueMember(me()) && tableRole(n))
+        && dlgPhase() in ['closed', 'discussion', 'done']
+        && request.resource.data.keys().hasOnly(['text', 'at', 'by'])
+        && request.resource.data.text is string && request.resource.data.text.size() <= 20000
+        && stamped();
+      allow delete: if isStaff();
+    }
+    // 정리문: 초안(draft) → 진행자 확인(checked) → 운영진 공개(published). 확인한 사람과 공개한 사람은 달라야 함
+    function summaryId(id) { return tableNo(id) || id == 'all'; }
+    function summaryDraftOk(id) {
+      return summaryId(id)
+        && (isStaff() || id != 'all' && dialogueMember(me()) && facilitatorOf(id))
+        && request.resource.data.keys().hasOnly(['text', 'status', 'source', 'model', 'flags', 'at', 'by'])
+        && request.resource.data.status == 'draft'
+        && request.resource.data.text is string && request.resource.data.text.size() <= 8000
+        && request.resource.data.source in ['ai', 'manual']
+        && request.resource.data.get('model', '') is string && request.resource.data.get('model', '').size() <= 60
+        && request.resource.data.get('flags', []) is list && request.resource.data.get('flags', []).size() <= 10
+        && stamped();
+    }
+    match /summaries/{id} {
+      allow read: if isStaff()
+        || inDialogue() && resource.data.status == 'published'
+        || signedIn() && id != 'all' && tableRole(id);
+      allow create: if summaryDraftOk(id);
+      allow update: if summaryDraftOk(id) && (isStaff() || resource.data.status != 'published')
+        || summaryId(id) && resource.data.status == 'draft'
+          && (isStaff() || id != 'all' && dialogueMember(me()) && facilitatorOf(id))
+          && onlyChanges(['status', 'checkedBy', 'checkedAt'])
+          && request.resource.data.status == 'checked'
+          && request.resource.data.checkedBy == me() && request.resource.data.checkedAt == request.time
+        || isStaff() && resource.data.status == 'checked' && resource.data.checkedBy != me()
+          && onlyChanges(['status', 'publishedBy', 'publishedAt'])
+          && request.resource.data.status == 'published'
+          && request.resource.data.publishedBy == me() && request.resource.data.publishedAt == request.time;
+      allow delete: if isStaff();
+    }
+
     // 그 밖의 모든 경로는 차단
     match /{document=**} {
       allow read, write: if false;

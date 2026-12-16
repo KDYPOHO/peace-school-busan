@@ -12,7 +12,7 @@ export function sizeClass(width) {
   return w >= BREAKPOINTS.expanded ? "expanded" : "medium";
 }
 
-// 화면 단계를 <body data-size="...">에 적어 두고, 단계가 바뀔 때마다 알려 준다.
+// 화면 단계를 <html data-size="...">에 적어 두고, 단계가 바뀔 때마다 알려 준다 (시험·스크립트가 이 값을 본다).
 // 판정은 CSS와 똑같이 미디어쿼리로 한다(회전·창 나누기·확대에도 CSS와 어긋나지 않게).
 // 돌려주는 함수를 부르면 지금 단계를 알 수 있다.
 // 기본값은 window: globalThis는 Chrome 71부터 있는 이름이라 최소 지원 환경(Android 7.0의 Chrome 69 WebView)에서는
@@ -28,7 +28,7 @@ export function watchSize(onChange, win = window) {
     if (next === current) return;
     const previous = current;
     current = next;
-    if (doc && doc.body) doc.body.dataset.size = next;
+    if (doc && doc.documentElement) doc.documentElement.dataset.size = next;
     if (previous !== null && onChange) onChange(next, previous);
   };
   for (const query of [medium, expanded]) {

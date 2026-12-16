@@ -41,7 +41,7 @@ jobs:
           PSB_BUILD_MODE=development npm run build:web
           npm run test:browser
       - name: 8개 화면 폭 반응형 배치 검사 (Chromium·WebKit)
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           PSB_SHOTS: ${{ runner.temp }}/responsive-screens
         run: |
@@ -54,6 +54,11 @@ jobs:
           path: ${{ runner.temp }}/responsive-screens
           if-no-files-found: ignore
           retention-days: 14
+      - name: 반응형 배치 검사 (8개 화면 폭, Chromium·WebKit, 시연판)
+        timeout-minutes: 5
+        run: |
+          PSB_BUILD_MODE=demo npm run build:web
+          npm run test:layout
       - name: Firebase 설정을 포함한 공통 자산 생성
         env:
           PSB_BUILD_MODE: ${{ github.ref == 'refs/heads/main' && 'production' || (vars.PSB_STAGING_PROJECT_ID && 'staging' || 'development') }}

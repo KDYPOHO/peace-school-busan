@@ -50,11 +50,11 @@ test("화면 단계 판정: 계획(안)의 시험 화면 8개 폭", () => {
   for (const [width, height, expected] of screens) assert.equal(sizeClass(width), expected, `${width}x${height}`);
 });
 
-test("화면 단계 판정: 단계가 바뀔 때만 알리고 <body data-size>에 적는다", () => {
+test("화면 단계 판정: 단계가 바뀔 때만 알리고 <html data-size>에 적는다", () => {
   let width = 390;
   const listeners = [];
   const win = {
-    document: { body: { dataset: {} } },
+    document: { documentElement: { dataset: {} } },
     matchMedia: query => {
       const min = Number(/min-width:(\d+)px/.exec(query)[1]);
       return { get matches() { return width >= min; }, addEventListener: (type, fn) => { assert.equal(type, "change"); listeners.push(fn); } };
@@ -62,20 +62,20 @@ test("화면 단계 판정: 단계가 바뀔 때만 알리고 <body data-size>�
   };
   const changes = [];
   const current = watchSize((next, previous) => changes.push([previous, next]), win);
-  assert.equal(win.document.body.dataset.size, "compact");
+  assert.equal(win.document.documentElement.dataset.size, "compact");
   assert.equal(current(), "compact");
   assert.deepEqual(changes, [], "처음 판정은 변경으로 알리지 않는다");
   assert.equal(listeners.length, 2);
 
   width = 744; listeners.forEach(fn => fn());          // 세로로 든 태블릿
-  assert.equal(win.document.body.dataset.size, "medium");
+  assert.equal(win.document.documentElement.dataset.size, "medium");
   width = 760; listeners.forEach(fn => fn());          // 같은 단계 안의 크기 변화는 알리지 않는다
   width = 1180;                                         // 가로로 돌림: 알림이 오기 전에 물어도 최신 값을 준다
   assert.equal(current(), "expanded");
   listeners.forEach(fn => fn());
   width = 375; listeners.forEach(fn => fn());          // 창 나누기로 다시 좁아짐
   assert.deepEqual(changes, [["compact", "medium"], ["medium", "expanded"], ["expanded", "compact"]]);
-  assert.equal(win.document.body.dataset.size, "compact");
+  assert.equal(win.document.documentElement.dataset.size, "compact");
 });
 
 test("화면 규칙 3층: 파일은 토큰(ui)·부품(app)·배치(layout) 셋이고 모든 화면이 이 순서로 불러온다", () => {

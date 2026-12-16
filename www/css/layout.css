@@ -126,6 +126,9 @@ nav.tabs .ind{bottom:4px;height:3px}
   .rank-groups > *{min-width:0}
   /* 운영 설정: 카드마다 한 줄 전체 */
   main[data-sub="staffs"] > section{grid-column:1 / -1}
+  /* 사회적 대화(자문위원 '대화' 탭, 운영진 과정 > 사회적 대화): 문장이 긴 주제 목록과 글쓰기 칸이라 카드마다 한 줄 전체.
+     본문 칸이 넉넉할 때의 2열은 840px 규칙의 [data-roomy] */
+  main[data-sub="dlg"] > section,main[data-sub="dlg"] > details{grid-column:1 / -1}
 
   /* 목록·상세 2분할 (js/app.js가 중간·넓은 화면에서만 그린다): 왼쪽 목록 | 오른쪽 상세.
      상세 칸은 목록을 밀어도 화면에 남고, 내용이 길면 상세 칸 안에서 민다 (--pane-h는 본문 높이에 맞춰 app.js가 넣는다) */
@@ -216,6 +219,11 @@ nav.tabs .ind{bottom:4px;height:3px}
   main[data-sub="judge"][data-roomy] > .split{grid-column:1 / 3;grid-template-columns:minmax(180px,2fr) minmax(0,3fr)}
   main[data-sub="judge"][data-roomy] > .judge-rank{grid-column:3}
   main[data-sub="judge"][data-roomy] .rank-groups{grid-template-columns:minmax(0,1fr)}
+
+  /* 사회적 대화: 안내 | 내 테이블, 서기 메모 | 정리문 확인(진행자). 서기는 메모가 한 줄 전체(.solo). 운영진은 토론 주제 | 테이블 */
+  main[data-sub="dlg"][data-roomy] > .dlg-intro.pair,main[data-sub="dlg"][data-roomy] > .dlg-mine,main[data-sub="dlg"][data-roomy] > .dlg-note,main[data-sub="dlg"][data-roomy] > .dlg-check{grid-column:auto}
+  main[data-sub="dlg"][data-roomy] > .dlg-note.solo{grid-column:1 / -1}
+  main[data-sub="dlg"][data-roomy] > .dlgops-topics,main[data-sub="dlg"][data-roomy] > .dlgops-tables{grid-column:auto}
 
   /* 2분할: 목록은 조금 좁게, 상세는 넓게. 참가자는 표가 넓고 상세 칸이 좁다 */
   main > .split{grid-template-columns:minmax(260px,5fr) minmax(0,7fr)}

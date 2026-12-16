@@ -417,6 +417,19 @@ function checkSheet(m, screen, where) {
   else { near(m.sheet.x + m.sheet.w / 2, m.vw / 2, `${where}: 창은 화면 가운데`); assert.ok(m.sheet.y > 0 && m.sheet.bottom < m.vh, `${where}: 창 위아래에 여백`); }
 }
 
+// 운영진 출석의 강의 선택 상자를 잰다. 선택 상자는 글자처럼 꺾이지 않아서, 제목 옆 자리가 좁으면 줄 밖으로 밀려 나간다
+// (WebKit은 선택 상자가 더 넓어 카드 밖까지 나갔다). 카드가 아니라 줄을 기준으로 재서 Chromium에서도 잡는다.
+function measureScanPicker() {
+  const picker = document.querySelector('#scanL'), row = picker.parentElement, title = row.querySelector('h2');
+  const box = el => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, h: b.height, right: b.right, bottom: b.bottom }; };
+  return { row: box(row), picker: box(picker), title: box(title), lineHeight: parseFloat(getComputedStyle(title).lineHeight), roomy: document.querySelector('main#view').hasAttribute('data-roomy') };
+}
+function checkScanPicker(s, where) {
+  assert.ok(s.picker.x >= s.row.x - 1 && s.picker.right <= s.row.right + 1, `${where}: 강의 선택 상자가 줄 밖으로 나감 (줄 ${s.row.x}~${s.row.right}, 선택 상자 ${s.picker.x}~${s.picker.right})`);
+  assert.ok(s.title.h < s.lineHeight * 1.5, `${where}: 제목 '회차별 출석'은 한 줄이어야 함 (높이 ${s.title.h})`);
+  if (s.roomy) assert.ok(s.picker.y >= s.title.bottom - 1, `${where}: 3열에서는 강의 선택 상자가 제목 아래 줄에 있어야 함`);
+}
+
 // 한 역할로 들어가 화면들을 차례로 열고 공통 확인(넘침·잘림·틀·빈 칸·2분할·창)을 한다
 async function walk(engine, screen, role, list, query) {
   const roleName = ROLE_NAMES[role];
@@ -428,6 +441,7 @@ async function walk(engine, screen, role, list, query) {
       const where = `${roleName} ${name}`;
       const m = await page.evaluate(measure);
       checkScreen(m, screen, where);
+      if (role === 'a' && name === '출석' && screen.size !== 'compact') checkScanPicker(await page.evaluate(measureScanPicker), where);
       const pair = typeof split === 'function' ? split(screen) : split;
       if (pair && screen.size !== 'compact') {
         const s = await page.evaluate(measureSplit);

@@ -387,7 +387,8 @@ function fitPanes() {
   if (!v || v.tagName !== "MAIN") return;
   let style = getComputedStyle(v);
   const roomy = v.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0) >= ROOMY;
-  if (roomy !== v.hasAttribute("data-roomy")) { if (roomy) v.setAttribute("data-roomy", ""); else v.removeAttribute("data-roomy"); style = getComputedStyle(v); }
+  // 3열 표시가 바뀌면 줄의 방향이 달라지는 곳이 있으므로(출석의 강의 선택 줄), 오래된 WebView용 간격 보정도 다시 넣는다
+  if (roomy !== v.hasAttribute("data-roomy")) { if (roomy) v.setAttribute("data-roomy", ""); else v.removeAttribute("data-roomy"); style = getComputedStyle(v); refreshCompat(); }
   const padTop = parseFloat(style.paddingTop) || 0, padBottom = parseFloat(style.paddingBottom) || 0;
   const frame = v.getBoundingClientRect(), room = v.clientHeight - padTop - padBottom;
   const fit = (name, el, stuck) => {

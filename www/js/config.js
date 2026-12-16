@@ -8,7 +8,7 @@ export const APP = {
   cohortName: "부산 청년 과정",
   org: "민주평화통일자문회의 사무처",          // 주최·주관 (계획서 v5)
   partner: "민주평화통일자문회의 부산지역회의", // 운영 협력
-  version: "1.9.0",
+  version: "2.0.0",
   year: 2027,
   privacyVersion: "2027-04",          // 개인정보 처리방침 버전 (바꾸면 재동의 안내)
   termsVersion: "2027-01",            // 이용약관 버전
@@ -23,6 +23,10 @@ export const APP = {
 };
 
 // 기본과정 (계획서 기준, 날짜는 KST)
+// 기능 켜기·끄기. 답사·숙박형 심화(선발·팀·방 배정·안전 점호)는 사무처가 새 일정을 정할 때까지 보류(2026. 12. 16.)
+// false면 메뉴에서만 숨기고 자료·보안 규칙은 그대로 둠
+export const FEATURES = { deep: false };
+
 export const LECTURES = [
   { n: 1, date: "2027-04-10", start: "13:00", end: "17:00", title: "입학식 및 「피란수도 부산이 말하는 평화」", tag: "입학식" },
   { n: 2, date: "2027-05-01", start: "13:00", end: "17:00", title: "분단체제와 한반도 정세 쉽게 읽기" },

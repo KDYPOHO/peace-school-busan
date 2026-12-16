@@ -66,7 +66,21 @@ html.large body{font-size:17px}
   body{overflow:visible;background:#fff}
   body > *:not(#printHost){display:none!important}
   #printHost{display:block!important}
-  #printHost .cert{box-shadow:none;margin:0 auto;max-width:180mm;font-size:13pt}
+  /* 수료증: 실제 상장 크기 A4 세로(210×297mm, 시중 상장 용지 기준) 한 장에 맞춤 */
+  @page{size:A4 portrait;margin:0}
+  html,body{margin:0;padding:0}
+  #printHost .cert{box-sizing:border-box;width:210mm;height:297mm;max-width:none;margin:0;border:0;border-radius:0;
+    padding:30mm 26mm 26mm;display:flex;flex-direction:column;font-size:14pt;overflow:hidden;
+    box-shadow:inset 0 0 0 10mm #FFFDF7,inset 0 0 0 11mm #C9AE72,inset 0 0 0 12.5mm #FFFDF7,inset 0 0 0 13mm #C9AE72;
+    -webkit-print-color-adjust:exact;print-color-adjust:exact;animation:none;break-inside:avoid;page-break-inside:avoid}
+  #printHost .cert::before{display:none}
+  #printHost .cert .no{font-size:11pt}
+  #printHost .cert h4{font-size:40pt;margin:22mm 0 18mm}
+  #printHost .cert .who{font-size:15pt;line-height:2;margin:0 auto 14mm}
+  #printHost .cert p{font-size:15pt;line-height:2.1;margin:0 0 auto;padding:0 4mm;text-align:left}
+  #printHost .cert .date{font-size:15pt;margin:14mm 0 12mm}
+  #printHost .cert .issuer{font-size:20pt;gap:4mm}
+  #printHost .cert .issuer img{width:18mm;height:18mm}
 }
 #printHost{display:none}
 /* 법적 고지 */

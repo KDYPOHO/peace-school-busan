@@ -143,8 +143,6 @@ button.li:first-child{border-top:0}
 .sv-scale label:has(input:focus-visible){outline:2px solid var(--gold);outline-offset:2px}
 .sv-stats .bar{margin:4px 0 10px}
 .verify-box{display:flex;gap:var(--s3);align-items:center;margin-top:var(--s3);padding:var(--s3);border:1px dashed var(--line);border-radius:var(--r-md)}
-.verify-box .vqr{width:96px;flex:none;background:#fff;padding:6px;border-radius:var(--r-sm)}
-.verify-box .vqr svg{width:100%;height:auto;display:block}
 .verify-result{padding:var(--s3);border-radius:var(--r-md);background:var(--surface-2)}
 .verify.ok .verify-result{background:var(--ok-soft)}
 .verify.ok .verify-result>b{color:var(--ok)}
@@ -152,8 +150,6 @@ button.li:first-child{border-top:0}
 .verify.bad .verify-result>b{color:var(--bad)}
 .verify-result>b{display:block;font-size:var(--t-lg);margin-bottom:6px}
 .cert{position:relative}
-.cert-qr{position:absolute;right:14px;top:12px;width:54px;text-align:center;font-size:.55rem;color:#5A6478;background:#fff;padding:3px;border-radius:4px}
-.cert-qr svg{width:100%;height:auto;display:block}
 
 /* 1.9.0 심화 운영: 팀·방 배정 행 */
 .assign-row{align-items:center;gap:8px}

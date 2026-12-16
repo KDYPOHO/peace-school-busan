@@ -835,7 +835,7 @@ const VIEWS = {
       ${cardH("수료증", issued ? '<span class="pill p-ok">발급 완료</span>' : ok ? '<span class="pill p-ok">발급 예정</span>' : '<span class="pill p-mute">미리보기</span>')}
       <p class="small muted" style="margin:0 0 12px">${issued ? "인쇄하거나 PDF로 저장할 수 있어요." : ok ? `수료식(${fmtDate(lastCourseLecture().date)}) 날 자동으로 발급돼요.` : `${PASS_COUNT}강 이상 출석하면 이 수료증이 발급돼요.`}</p>
       ${certHtml(p, !issued)}
-      ${issued && S.myCert ? `<div class="verify-box"><div class="vqr" role="img" aria-label="수료증 진위 확인 QR">${qrSvg(APP.verifyUrl + encodeURIComponent(p.no))}</div><div class="small"><b>진위 확인</b><br><span class="muted">QR을 찍거나 아래 주소에서 발급 여부를 확인할 수 있어요.</span><br><span class="muted" style="overflow-wrap:anywhere">${esc(APP.verifyUrl + p.no)}</span></div></div>` : issued ? '<p class="small muted" style="margin:10px 0 0">발급 대장 등록 후 진위 확인 QR이 표시돼요.</p>' : ""}
+      ${issued && S.myCert ? `<div class="verify-box"><div class="small"><b>진위 확인</b><br><span class="muted">아래 주소에서 발급 여부를 확인할 수 있어요.</span><br><span class="muted" style="overflow-wrap:anywhere">${esc(APP.verifyUrl + p.no)}</span></div></div>` : ""}
       ${issued ? '<button class="btn gold block" style="margin-top:12px" id="printBtn">수료증 인쇄 · PDF 저장</button>' : ""}
     </section>
     <section class="card">
@@ -945,7 +945,7 @@ const VIEWS = {
     const last = (S.purgeLog || [])[0];
     const certCard = `<section class="card">
       ${cardH("수료증 발급 대장", `<span class="pill ${notIssued.length ? "p-warn" : "p-ok"}">${issuedSet.size}건 등록</span>`)}
-      <p class="small muted" style="margin:0 0 10px">수료 요건 충족 ${passed.length}명 중 미등록 ${notIssued.length}명. 등록하면 수료증에 진위 확인 QR이 생기고, 누구나 번호로 발급 여부(이름 일부 가림)를 확인할 수 있어요.</p>
+      <p class="small muted" style="margin:0 0 10px">수료 요건 충족 ${passed.length}명 중 미등록 ${notIssued.length}명. 등록하면 누구나 수강번호로 발급 여부(이름 일부 가림)를 확인할 수 있어요.</p>
       <button class="btn block" type="button" id="issueCerts" ${notIssued.length && courseEnded() ? "" : "disabled"}>${courseEnded() ? `미등록 ${notIssued.length}명 발급 등록` : `수료식(${fmtDate(lastCourseLecture().date)}) 후 등록할 수 있어요`}</button>
     </section>`;
     const purgeCard = `<section class="card">
@@ -1234,7 +1234,6 @@ function certHtml(p, locked) {
     <p>위 사람은 ${esc(APP.org)}가 주관하고 ${esc(APP.partner)}가 운영에 협력한 「${APP.year} ${esc(APP.name)} · ${esc(APP.cohortName)}」 기본과정을 성실히 이수하였기에 이 증서를 수여합니다.</p>
     <div class="date">${end[0]}년 ${end[1]}월 ${end[2]}일</div>
     <div class="issuer"><img src="img/symbol.png" alt="">${esc(APP.certIssuer)}</div>
-    ${!locked && S.myCert ? `<div class="cert-qr" aria-hidden="true">${qrSvg(APP.verifyUrl + encodeURIComponent(p.no))}<span>진위 확인</span></div>` : ""}
   </div>`;
 }
 function printCert(p) {

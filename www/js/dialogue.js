@@ -2,6 +2,9 @@
 // 화면·저장과 떼어 두어 node --test로 바로 시험함 (tests/dialogue.test.mjs)
 // 기준: 앱 세부 계획서 9장(2026. 12. 16.) — 고정 3 + 선택 5 중 투표 3 = 토론 6개, 한 테이블 10명 넘으면 나눔
 
+// Android 7(Chrome 69) 웹뷰에는 Object.fromEntries가 없어 직접 만듦
+export const fromPairs = pairs => pairs.reduce((o, [k, v]) => { o[k] = v; return o; }, {});
+
 export const DIALOGUE = {
   pick: 3,            // 한 사람이 고르는 선택 주제 수 = 투표로 확정하는 선택 주제 수
   minutes: 30,        // 라운드테이블 1회 토론 시간
@@ -47,7 +50,7 @@ export const sortTopics = list => [...list].sort((a, b) => (a.kind === b.kind ? 
 
 // 투표 집계: 선택 주제만 셈. 한 표에 같은 주제가 두 번 있거나 없는 주제는 셈하지 않음
 export function tallyVotes(votes, choiceIds) {
-  const counts = Object.fromEntries(choiceIds.map(id => [id, 0]));
+  const counts = fromPairs(choiceIds.map(id => [id, 0]));
   for (const v of votes) {
     for (const id of new Set(v.picks || [])) if (id in counts) counts[id]++;
   }
@@ -75,7 +78,7 @@ export function planTables(members, topics, { tableMax = DIALOGUE.tableMax, maxT
   if (!topics.length) return { tables: [], assign: {} };
   const order = [...members].sort((a, b) => hash(a.uid) - hash(b.uid) || String(a.uid).localeCompare(String(b.uid)));
   const cap = Math.max(1, Math.ceil(order.length / topics.length));
-  const by = Object.fromEntries(topics.map(t => [t, []]));
+  const by = fromPairs(topics.map(t => [t, []]));
   const fewest = list => list.reduce((best, t) => by[t].length < by[best].length ? t : best, list[0]);
   // 1차: 투표한 주제 중 자리가 남은 곳 / 2차: 가장 적은 주제
   for (const m of order) {

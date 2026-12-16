@@ -14,7 +14,7 @@ const memberLabel = u => !u || !u.memberType ? "-" : u.memberType !== "자문위
 const isPendingMember = u => u.memberType === "자문위원" && u.memberVerified !== "verified" && u.memberVerified !== "rejected";
 const memberFields = (d, px) => d.memberType !== "자문위원" ? "" : `<div class="row" style="gap:8px"><label class="f" style="flex:1">자문위원 기수<select id="${px}Term">${TERMS.map(t => `<option ${d.memberTerm === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label class="f" style="flex:1.4">위촉 번호 (선택)<input id="${px}MemNo" maxlength="20" value="${esc(d.memberNo || "")}" placeholder="위촉장 번호"></label></div><p class="small muted" style="margin:-4px 0 4px">자문위원은 운영진이 명단과 대조해 인증한 뒤 '인증됨'으로 표시돼요. 그전까지는 '인증 대기'예요.</p>`;
 import { initCompat } from "./compat.js";
-import { DIALOGUE, PHASE_LABEL, PROGRAMS, programMinutes, programSchedule, isDialogueMember, sortTopics, tallyVotes, pickTopics, planTables, remainingMs, fmtRemain, summaryFlags, SUMMARY_NOTICE, AI_NOTICE } from "./dialogue.js";
+import { fromPairs, DIALOGUE, PHASE_LABEL, PROGRAMS, programMinutes, programSchedule, isDialogueMember, sortTopics, tallyVotes, pickTopics, planTables, remainingMs, fmtRemain, summaryFlags, SUMMARY_NOTICE, AI_NOTICE } from "./dialogue.js";
 import { initI18n, langChips, toHelperQuery, currentLang } from "./i18n.js";
 import { privacyHtml, termsHtml, permissionsHtml, consentTable, CONSENT_REQUIRED, CONSENT_OPTIONAL, CONSENT_PHOTO } from "./legal.js";
 
@@ -2143,7 +2143,7 @@ async function closeVote() {
 function autoPlan() {
   const members = S.users.filter(isDialogueMember);
   if (!members.length) return toast("참여 자격이 있는 자문위원이 없어요");
-  const picks = Object.fromEntries(S.votes.map(v => [v.uid, v.picks]));
+  const picks = fromPairs(S.votes.map(v => [v.uid, v.picks]));
   try {
     const p = planTables(members.map(u => ({ uid: u.uid, picks: picks[u.uid] || [] })), S.dlg.chosen || []);
     // 진행자·서기 기본값: 테이블 앞 두 사람(운영진이 바꿀 수 있음)

@@ -2,6 +2,7 @@ import { DEEP, DEEP_APPLY_UNTIL, LECTURES } from "./config.js";
 import { deleteAccountInOrder } from "./account-deletion.js";
 import { lectureWindow } from "./course.js";
 import { DEMO_ACCOUNTS, DEMO_NOW, demoSeed } from "./demo-seed.js";
+import { fromPairs } from "./dialogue.js";
 
 const unavailable = () => Object.assign(new Error("Firebase configuration or connection unavailable"), { code: "unavailable" });
 export function isApprovedProfile(profile) {
@@ -408,7 +409,7 @@ async function firebaseBackend(settings, emulator) {
     watchVotes(cb) { return onSnapshot(collection(db, "votes"), s => cb(rows(s).map(r => ({ uid: r.id, picks: r.picks || [] }))), () => cb([])); },
     watchTables(cb) { return onSnapshot(collection(db, "tables"), s => cb(rows(s).map(r => ({ n: Number(r.id), topicId: r.topicId, facilitator: r.facilitator || "", scribe: r.scribe || "" })).sort((a, b) => a.n - b.n)), () => cb([])); },
     watchMyTable(cb) { return onSnapshot(doc(db, "tableAssign", api.user.uid), s => cb(s.exists() ? s.data().table : null), () => cb(null)); },
-    watchTableAssign(cb) { return onSnapshot(collection(db, "tableAssign"), s => cb(Object.fromEntries(s.docs.map(d => [d.id, d.data().table]))), () => cb({})); },
+    watchTableAssign(cb) { return onSnapshot(collection(db, "tableAssign"), s => cb(fromPairs(s.docs.map(d => [d.id, d.data().table]))), () => cb({})); },
     // 배정 저장: 테이블과 1인 1테이블 배정을 한꺼번에 바꾸고, 빠진 테이블·배정은 지움
     async saveTables(tables, assign) {
       ensureOnline();

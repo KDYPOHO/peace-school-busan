@@ -3,7 +3,7 @@
 import { prelimResult } from "./awards.js";
 import { APP, LECTURES, TEAMS, CRITERIA } from "./config.js";
 import { REGION_COUNCILS } from "./councils.js";
-import { isDialogueMember, planTables, tallyVotes } from "./dialogue.js";
+import { fromPairs, isDialogueMember, planTables, tallyVotes } from "./dialogue.js";
 
 export const DEMO_NOW = Date.parse("2027-05-15T14:20:00+09:00");
 export const DEMO_ACCOUNTS = {
@@ -104,7 +104,7 @@ const TOPICS = [
   ["c5", "choice", "시민이 만드는 평화 도시: 부산시민 평화 의제를 정책으로 연결하는 거버넌스와 시민참여 모델을 상상해본다면?"]
 ];
 function dialogueSeed(users) {
-  const topics = Object.fromEntries(TOPICS.map(([id, kind, title], i) => [id, { title, kind, order: kind === "fixed" ? i + 1 : i - 2, note: "" }]));
+  const topics = fromPairs(TOPICS.map(([id, kind, title], i) => [id, { title, kind, order: kind === "fixed" ? i + 1 : i - 2, note: "" }]));
   const members = Object.entries(users).filter(([, u]) => isDialogueMember(u)).map(([uid]) => uid);
   const choice = TOPICS.filter(t => t[1] === "choice").map(t => t[0]);
   const votes = {};

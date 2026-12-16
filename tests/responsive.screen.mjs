@@ -13,6 +13,11 @@
 //      투표·서기 메모가 화면 단계가 바뀌어도 그대로 동작하는지
 //   ⑩ 보류 중인 심화과정(config.js의 FEATURES.deep = false): 메뉴와 주소로 열리지 않는지.
 //      그 화면들의 배치는 개발용 빌드의 스위치(주소의 deep=1)로 켜서 계속 확인한다
+//   ⑪ 로그인 화면: 좁은 화면 1열 · 중간 화면 가운데 카드(최대 520px) · 넓은 화면 왼쪽 과정 소개 | 오른쪽 입력 양식.
+//      수강 신청 양식은 넓은 화면에서 입력란 2열. 단계가 바뀌어도 쓰던 내용이 남는지
+//   ⑫ 처리방침·약관: 넓은 화면은 왼쪽 목차(밀어도 자리에 남음) | 본문(최대 720px), 그 밖에는 본문만. 인쇄하면 본문이 나오는지
+//   ⑬ 수료증 진위 확인 화면(주소의 verify=번호): 화면 단계마다 가운데 카드, 인쇄하면 확인 결과만
+//   ⑭ 수료증 인쇄(A4): 화면 폭·큰 글씨·움직임 설정과 무관하게 같은 결과이고, 진위 확인 QR이 확인 주소로 읽히는지
 //
 // 실행:  PSB_BUILD_MODE=development npm run build:web && npm run test:responsive
 // 선택:  PSB_BROWSERS=chromium,webkit (기본) · PSB_CHROMIUM=<Chromium 실행 파일> · PSB_SIZES=360x800,1440x900
@@ -25,7 +30,7 @@ import { extname, resolve, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium, webkit } from 'playwright';
 import { sizeClass } from '../www/js/layout.js';
-import { DEEP, LECTURES } from '../www/js/config.js';
+import { APP, DEEP, LECTURES, PASS_COUNT } from '../www/js/config.js';
 
 const root = resolve('www');
 const types = {
@@ -159,14 +164,24 @@ async function openDocument(engine, { width, height }) {
 // 문서(처리방침·약관)를 잰다
 function measureDocument() {
   const doc = document.documentElement, vw = window.innerWidth;
-  const box = el => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right }; };
+  const box = el => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom }; };
   const token = name => parseFloat(getComputedStyle(doc).getPropertyValue(name)) || 0;
+  const words = el => el.textContent.trim().replace(/\s+/g, ' ');
   const outside = [...document.body.querySelectorAll('*')].filter(el => { const b = el.getBoundingClientRect(); return b.width > 0.5 && b.height > 0.5 && (b.right > vw + 1 || b.left < -1); })
     .map(el => `${el.tagName.toLowerCase()} "${(el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 28)}"`);
+  // 목차: 보이는지와 자리, 항목(글자·가는 곳), 지금 읽는 조 표시
+  const toc = document.getElementById('toc'), links = [...toc.querySelectorAll('a')], heads = [...document.querySelectorAll('#doc h2')];
+  const tocShown = getComputedStyle(toc).display !== 'none';
   return {
-    vw, overflowX: Math.max(doc.scrollWidth, document.body.scrollWidth) - vw, outside,
+    vw, vh: window.innerHeight, overflowX: Math.max(doc.scrollWidth, document.body.scrollWidth) - vw, outside,
     text: box(document.getElementById('doc')), tables: [...document.querySelectorAll('table')].map(box),
-    readMax: token('--read-max'), gutter: token('--gutter')
+    readMax: token('--read-max'), gutter: token('--gutter'), menuWidth: token('--menu-w'),
+    toc: tocShown ? box(toc) : null, tocPosition: getComputedStyle(toc).position,
+    links: links.map(words), targets: links.map(a => a.getAttribute('href')),
+    heads: heads.map(words), ids: heads.map(h => '#' + h.id),
+    linkHeights: tocShown ? links.map(a => a.getBoundingClientRect().height) : [],
+    current: links.filter(a => a.hasAttribute('aria-current')).map(words),
+    hash: location.hash
   };
 }
 async function enterDemo(engine, screen, role, query = 'demo=seed') {
@@ -430,6 +445,106 @@ function checkScanPicker(s, where) {
   if (s.roomy) assert.ok(s.picker.y >= s.title.bottom - 1, `${where}: 3열에서는 강의 선택 상자가 제목 아래 줄에 있어야 함`);
 }
 
+// 로그인 화면을 잰다: 넓은 화면의 두 칸(과정 소개 | 입력 양식), 입력 양식 카드, 공식 시그니처의 비율
+function measureLogin() {
+  const box = el => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom }; };
+  const auth = document.querySelector('.auth'), q = selector => auth.querySelector(selector), signature = q('img.signature');
+  // 그림이 그려지는 자리: 테두리 상자에서 흰 바탕 여백(padding)을 뺀다
+  const drawn = img => { const b = img.getBoundingClientRect(), cs = getComputedStyle(img), n = value => parseFloat(value) || 0; return (b.width - n(cs.paddingLeft) - n(cs.paddingRight)) / (b.height - n(cs.paddingTop) - n(cs.paddingBottom)); };
+  return {
+    layout: auth.dataset.layout, pair: box(q('.auth-pair')), side: box(q('.auth-side')), main: box(q('.auth-main')),
+    logo: box(q('.logo')), intro: box(q('.auth-intro')),
+    card: box([...auth.querySelectorAll('section.card:not(.auth-intro)')].find(card => !card.hidden)),
+    lectures: [...auth.querySelectorAll('.auth-intro [role="listitem"] .k')].map(el => el.textContent.trim()),
+    signature: { shown: drawn(signature), natural: signature.naturalWidth / signature.naturalHeight }
+  };
+}
+// 수강 신청 양식의 입력란을 잰다: { 입력 칸 id: 그 입력란(이름표 포함)의 상자 }
+function measureFields(ids) {
+  const box = el => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom }; };
+  const form = document.querySelector('#obForm'), style = getComputedStyle(form);
+  const out = { form: { x: form.getBoundingClientRect().left + parseFloat(style.paddingLeft), right: form.getBoundingClientRect().right - parseFloat(style.paddingRight) } };
+  out.form.w = out.form.right - out.form.x;
+  for (const id of ids) { const field = document.getElementById(id); out[id] = box(field && field.closest('label.f')); }
+  return out;
+}
+// 넓은 화면은 입력란 2열, 좁은·중간 화면은 1열 (계획(안) 5장 '신청')
+function checkFieldPair(f, left, right, screen, where) {
+  if (screen.size === 'expanded') {
+    sameTop(f[left], f[right], `${where}: 넓은 화면은 입력란 2열 (#${left} | #${right})`);
+    leftOf(f[left], f[right], `${where}: #${left} | #${right}`);
+    near(f[left].w, f[right].w, `${where}: 두 입력란의 폭은 같아야 함`, 2);
+    near(f[left].x, f.form.x, `${where}: 왼쪽 입력란의 왼쪽 끝`); near(f[right].right, f.form.right, `${where}: 오른쪽 입력란의 오른쪽 끝`);
+  } else {
+    above(f[left], f[right], `${where}: 좁은·중간 화면은 입력란 1열 (#${left} 아래 #${right})`);
+    near(f[left].w, f.form.w, `${where}: #${left} 입력란은 한 줄 전체`, 2); near(f[right].w, f.form.w, `${where}: #${right} 입력란은 한 줄 전체`, 2);
+  }
+}
+
+// 시연 참가자를 수료 상태로 만든다(브라우저 안에서 실행): 수료 기준만큼 출석을 채우고 발급 대장에 올린다.
+// 발급 대장에는 실제처럼 가린 이름만 적는다. 돌려주는 값은 수료증 번호
+const MASKED_NAME = '시○ 참○자';
+function makeGraduate([count, name]) {
+  const key = 'psb_demo_seed_v1', data = JSON.parse(localStorage.getItem(key)), me = data.me.uid, no = data.users[me].no;
+  for (let n = 1; n <= count; n++) data.attendance[`${n}_${me}`] = { uid: me, lecture: n, method: 'qr', at: 0, by: 'demo_admin' };
+  data.certs = data.certs || {};
+  data.certs[no] = { name, course: '기본과정', year: 2027, issuedAt: 0 };
+  localStorage.setItem(key, JSON.stringify(data));
+  return no;
+}
+// 수료증 진위 확인 화면을 잰다
+function measureVerify() {
+  const box = el => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom }; };
+  const card = document.querySelector('.card.verify'), button = card.querySelector('.btn');
+  return { page: document.documentElement.dataset.page || '', text: card.textContent.replace(/\s+/g, ' '), card: box(card), button: box(button), buttonDisplay: getComputedStyle(button).display };
+}
+// 인쇄할 수료증(#printHost)을 잰다. 인쇄 흉내(print) 상태에서 부른다
+function measurePrintedCert() {
+  const box = el => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom }; };
+  const cert = document.querySelector('#printHost .cert'), style = getComputedStyle(cert);
+  const mark = cert.querySelector('.watermark img'), seal = cert.querySelector('.issuer img'), qr = cert.querySelector('.cert-qr svg');
+  // 그림 상자가 원본과 다른 비율이어도 object-fit: contain이면 그림은 원본 비율로 그려진다
+  const ratio = img => ({ shown: getComputedStyle(img).objectFit === 'contain' ? img.naturalWidth / img.naturalHeight : img.getBoundingClientRect().width / img.getBoundingClientRect().height, natural: img.naturalWidth / img.naturalHeight });
+  return {
+    vw: window.innerWidth,
+    shown: [...document.body.children].filter(el => getComputedStyle(el).display !== 'none').map(el => el.id || el.tagName.toLowerCase()),
+    rootFont: getComputedStyle(document.documentElement).fontSize, bodyFont: getComputedStyle(document.body).fontSize,
+    cert: box(cert), animation: style.animationName, opacity: style.opacity, transform: style.transform, shadow: style.boxShadow, gleam: getComputedStyle(cert, '::before').display,
+    mark: box(mark), markRatio: ratio(mark), seal: box(seal), sealRatio: ratio(seal),
+    qr: qr ? box(qr) : null, qrMarkup: qr ? new XMLSerializer().serializeToString(qr) : '',
+    text: cert.textContent.replace(/\s+/g, ' ')
+  };
+}
+const MM = 96 / 25.4;   // 화면 규칙에서 1mm = 96/25.4px
+// PDF에서 만든 시각만 지운다 (같은 내용을 찍었다면 나머지는 한 글자도 다르지 않아야 한다)
+const pdfBody = bytes => bytes.toString('latin1').replace(/\/(CreationDate|ModDate)\s*\(D:[^)]*\)/g, '');
+
+// QR 그림(SVG)을 읽어 담긴 글자를 돌려준다. 앱이 출석 스캔에 쓰는 html5-qrcode로, 따로 연 탭에서 그림을 그려 읽는다.
+// 읽기는 그림에만 달린 일이라 Chromium이 있으면 Chromium에서 한다 (다른 브라우저에서 만든 그림도 같은 방법으로 읽는다)
+async function readQr(engine, markup) {
+  const context = await (browsers.chromium || browsers[engine]).newContext();
+  try {
+    await context.route('**/*', route => (new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()));
+    const reader = await context.newPage();
+    await reader.goto(`${origin}/terms.html`, { waitUntil: 'domcontentloaded' });
+    await reader.addScriptTag({ path: resolve('node_modules/html5-qrcode/html5-qrcode.min.js') });
+    return await reader.evaluate(async svg => {
+      const size = 600, pad = 72;   // 둘레에 흰 여백을 두고 크게 그린다
+      const image = new Image();
+      await new Promise((done, fail) => { image.onload = done; image.onerror = () => fail(new Error('QR 그림을 열지 못함')); image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace('<svg ', `<svg width="${size}" height="${size}" `)); });
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size + pad * 2;
+      const pen = canvas.getContext('2d');
+      pen.fillStyle = '#fff'; pen.fillRect(0, 0, canvas.width, canvas.height);
+      pen.drawImage(image, pad, pad, size, size);
+      const blob = await new Promise(done => canvas.toBlob(done, 'image/png'));
+      const host = document.createElement('div');
+      host.id = 'qrHost'; host.hidden = true; document.body.appendChild(host);
+      return new window.Html5Qrcode('qrHost').scanFile(new File([blob], 'qr.png', { type: 'image/png' }), false);
+    }, markup);
+  } finally { await context.close(); }
+}
+
 // 한 역할로 들어가 화면들을 차례로 열고 공통 확인(넘침·잘림·틀·빈 칸·2분할·창)을 한다
 async function walk(engine, screen, role, list, query) {
   const roleName = ROLE_NAMES[role];
@@ -475,12 +590,28 @@ for (const engine of engines) {
       const { context, page, errors } = await open(engine, screen, 'demo=seed');
       try {
         await page.locator('#demoCard').waitFor();
+        await page.waitForFunction(() => { const img = document.querySelector('.auth img.signature'); return img && img.complete && img.naturalWidth > 0; });
         await settle(page);
         const m = await page.evaluate(measure);
         checkScreen(m, screen, '로그인');
-        const card = m.authChildren.find(child => child.h > 200);
-        if (screen.size === 'compact') near(card.w, m.vw - 40, '로그인 카드 폭 (좁은 화면은 화면 폭)');
-        else { assert.ok(card.w <= 520 + 1, `로그인 카드 폭 ${card.w} (최대 520)`); near(card.x + card.w / 2, m.vw / 2, '로그인 카드는 가운데'); }
+        const login = await page.evaluate(measureLogin);
+        if (screen.size === 'expanded') {
+          // 넓은 화면: 왼쪽 과정 소개 | 오른쪽 입력 양식 (계획(안) 4장). 둘을 묶어 가운데에 둔다
+          assert.equal(login.layout, 'x', '넓은 화면의 로그인 화면은 두 칸');
+          assert.ok(login.pair.w <= 1000 + 1, `로그인 화면 두 칸의 폭 ${login.pair.w} (최대 1000)`);
+          near(login.pair.x + login.pair.w / 2, m.vw / 2, '로그인 화면의 두 칸은 가운데');
+          leftOf(login.side, login.main, '과정 소개 | 입력 양식');
+          assert.ok(login.logo.y >= login.side.y - 1 && login.logo.bottom <= login.intro.y + 1 && login.intro.right <= login.side.right + 1, '왼쪽 칸은 공식 시그니처 아래에 과정 소개');
+          assert.ok(login.card.x >= login.main.x - 1 && login.card.right <= login.main.right + 1, '입력 양식 카드는 오른쪽 칸 안에');
+          assert.ok(login.card.w >= 320 && login.card.w <= 520 + 1, `입력 양식 카드 폭 ${login.card.w} (320 이상 520 이하)`);
+          assert.deepEqual(login.lectures, LECTURES.map(lecture => lecture.title), '과정 소개의 강의는 일정표(config.js)와 같아야 함');
+        } else {
+          assert.equal(login.layout, '', '좁은·중간 화면의 로그인 화면은 한 줄');
+          assert.equal(login.intro, null, '좁은·중간 화면에는 과정 소개를 두지 않음 (휴대폰 화면은 그대로)');
+          if (screen.size === 'compact') near(login.card.w, m.vw - 40, '로그인 카드 폭 (좁은 화면은 화면 폭)');
+          else { assert.ok(login.card.w <= 520 + 1, `로그인 카드 폭 ${login.card.w} (최대 520)`); near(login.card.x + login.card.w / 2, m.vw / 2, '로그인 카드는 가운데'); }
+        }
+        near(login.signature.shown, login.signature.natural, '공식 시그니처의 가로세로 비율', 0.02);
         assert.ok(m.authChildren[0].y >= 0, '로그인 화면 맨 위(공식 시그니처)가 잘리지 않아야 함');
         await shoot(page, engine, screen, '로그인');
         // 로그인 화면에서 여는 문서 창: 표가 창 밖으로 나가지 않아야 한다
@@ -502,18 +633,67 @@ for (const engine of engines) {
     test(`${title}: 처리방침·약관 문서`, async () => {
       const { context, page, errors } = await openDocument(engine, screen);
       try {
+        const marked = name => page.waitForFunction(expected => { const on = document.querySelectorAll('#toc a[aria-current]'); return on.length === 1 && on[0].textContent.trim().replace(/\s+/g, ' ') === expected; }, name);
         for (const file of ['privacy.html', 'terms.html']) {
           const response = await page.goto(`${origin}/${file}`, { waitUntil: 'load' });
           assert.equal(response.status(), 200);
           await page.locator('#doc h1').first().waitFor();
+          await page.locator('#toc a').first().waitFor({ state: 'attached' });
           const d = await page.evaluate(measureDocument);
           assert.ok(d.overflowX <= 0, `${file}: 문서가 가로로 ${d.overflowX}px 넘침`);
           assert.deepEqual(d.outside, [], `${file}: 화면 밖으로 나간 내용`);
           assert.ok(d.text.w <= d.readMax + 1, `${file}: 읽는 폭 ${d.text.w}px (최대 ${d.readMax}px)`);
-          near(d.text.x + d.text.w / 2, d.vw / 2, `${file}: 본문은 가운데`);
-          assert.ok(d.text.x >= d.gutter - 1, `${file}: 왼쪽 여백 ${d.text.x}px (${d.gutter}px 이상)`);
           for (const table of d.tables) assert.ok(table.w <= d.text.w + 1 && table.x >= d.text.x - 1, `${file}: 표 폭 ${table.w}px 이 본문 폭 ${d.text.w}px 안에 있어야 함`);
+          // 목차는 본문의 조 제목으로 만든다: 항목과 순서가 같고, 조마다 가는 곳이 다르다
+          assert.ok(d.heads.length >= 5, `${file}: 조 제목 ${d.heads.length}개`);
+          assert.deepEqual(d.links, d.heads, `${file}: 목차 항목은 본문의 조 제목과 같아야 함`);
+          assert.deepEqual(d.targets, d.ids, `${file}: 목차 항목이 가리키는 곳`);
+          assert.equal(new Set(d.ids).size, d.ids.length, `${file}: 조마다 다른 번호표`);
           if (shots) { const dir = resolve(shots, engine, screen.key); await mkdir(dir, { recursive: true }); await page.screenshot({ path: resolve(dir, `문서-${file.replace('.html', '')}.png`), fullPage: true }); }
+          if (screen.size !== 'expanded') {
+            // 좁은·중간 화면: 목차 없이 본문만 가운데 (1.9.0과 같은 자리)
+            assert.equal(d.toc, null, `${file}: 좁은·중간 화면에는 목차를 두지 않음`);
+            near(d.text.x + d.text.w / 2, d.vw / 2, `${file}: 본문은 가운데`);
+            assert.ok(d.text.x >= d.gutter - 1, `${file}: 왼쪽 여백 ${d.text.x}px (${d.gutter}px 이상)`);
+          } else {
+            // 넓은 화면: 왼쪽 목차 | 본문. 둘을 묶어 가운데에 둔다 (계획(안) 4장)
+            assert.ok(d.toc, `${file}: 넓은 화면에는 왼쪽 목차가 보여야 함`);
+            leftOf(d.toc, d.text, `${file}: 목차 | 본문`);
+            near(d.toc.y, d.text.y, `${file}: 목차와 본문의 위쪽 끝선`);
+            near(d.toc.w, d.menuWidth, `${file}: 목차 폭`);
+            near((d.toc.x + d.text.right) / 2, d.vw / 2, `${file}: 목차와 본문을 묶어 가운데`);
+            assert.ok(d.toc.x >= d.gutter - 1, `${file}: 왼쪽 여백 ${d.toc.x}px (${d.gutter}px 이상)`);
+            assert.ok(d.toc.bottom <= d.vh, `${file}: 목차가 한 화면 안에 있어야 함 (아래 ${d.toc.bottom})`);
+            assert.equal(d.tocPosition, 'sticky', `${file}: 목차는 본문을 밀어도 자리에 남아야 함`);
+            assert.ok(d.linkHeights.every(height => height >= 44), `${file}: 목차 항목 높이 ${Math.min(...d.linkHeights)}px (44px 이상)`);
+            assert.deepEqual(d.current, [d.heads[0]], `${file}: 처음에는 첫 조에 표시`);
+            // 목차에서 셋째 조를 누르면 그 조가 보이고 표시가 옮겨 간다 (짧은 문서는 그 조가 맨 위까지 올라오지 못해도 누른 조에 표시)
+            await page.locator('#toc a').nth(2).click();
+            await marked(d.heads[2]);
+            const jumped = await page.evaluate(() => { const top = document.querySelectorAll('#doc h2')[2].getBoundingClientRect().top; return { top, vh: window.innerHeight, hash: location.hash, toc: document.getElementById('toc').getBoundingClientRect().top }; });
+            assert.ok(jumped.top >= 0 && jumped.top < jumped.vh - 40, `${file}: 누른 조의 제목이 화면에 보여야 함 (위에서 ${jumped.top}px)`);
+            assert.equal(jumped.hash, d.ids[2], `${file}: 누른 조가 주소에 남아야 함`);
+            near(jumped.toc, 24, `${file}: 본문이 움직여도 목차는 자리에 남아야 함`);
+            if (file === 'privacy.html') {
+              // 긴 문서: 손으로 밀면 읽는 조에 표시가 따라온다 (누른 직후 0.8초 동안은 누른 조에 표시를 둔다)
+              assert.ok(jumped.top <= 96, `${file}: 누른 조의 제목은 화면 위쪽에 와야 함 (위에서 ${jumped.top}px)`);
+              await page.waitForTimeout(900);
+              await page.evaluate(() => { const second = document.querySelectorAll('#doc h2')[1]; window.scrollTo(0, window.pageYOffset + second.getBoundingClientRect().top - 40); });
+              await marked(d.heads[1]);
+              await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+              await marked(d.heads[d.heads.length - 1]);
+              near(await page.evaluate(() => document.getElementById('toc').getBoundingClientRect().top), 24, `${file}: 끝까지 밀어도 목차는 자리에 남아야 함`);
+              await page.evaluate(() => window.scrollTo(0, 0));
+              await marked(d.heads[0]);
+            }
+          }
+          // 인쇄: 목차와 아래쪽 이동 링크 없이 본문만 나온다 (앱 화면의 인쇄 규칙은 수료증만 찍는다. 문서 화면에는 그 규칙이 닿지 않아야 한다)
+          await page.emulateMedia({ media: 'print' });
+          const printed = await page.evaluate(() => { const text = document.getElementById('doc'), b = text.getBoundingClientRect(); return { toc: getComputedStyle(document.getElementById('toc')).display, links: getComputedStyle(document.querySelector('body > p')).display, text: getComputedStyle(text).display, w: b.width, h: b.height }; });
+          await page.emulateMedia({ media: null });
+          assert.equal(printed.toc, 'none', `${file}: 인쇄에는 목차를 넣지 않음`);
+          assert.equal(printed.links, 'none', `${file}: 인쇄에는 아래쪽 이동 링크를 넣지 않음`);
+          assert.ok(printed.text !== 'none' && printed.w > 200 && printed.h > 200, `${file}: 인쇄에 본문이 나와야 함 (${printed.w}x${printed.h})`);
         }
         assert.deepEqual(errors, [], '문서 오류');
       } finally { await context.close(); }
@@ -556,6 +736,10 @@ for (const engine of engines) {
         await page.locator('#aBtn').click();
         await page.locator('#oName').waitFor();
         await step('신청 1단계');
+        const first = await page.evaluate(measureFields, ['oName', 'oBirth', 'oPhone']);
+        checkFieldPair(first, 'oName', 'oBirth', screen, '신청 1단계');
+        above(first.oName, first.oPhone, '신청 1단계: 휴대폰 번호는 이름 아래');
+        near(first.oPhone.x, first.form.x, '신청 1단계: 휴대폰 번호 입력란의 왼쪽 끝');
         await page.locator('#oName').fill('가상 신청자');
         await page.locator('#oBirth').selectOption({ index: 5 });
         await reach('#oNext', '신청 1단계');
@@ -568,6 +752,13 @@ for (const engine of engines) {
         await page.locator('#oType').selectOption('자문위원');
         await page.locator('#oTerm').waitFor();
         await step('신청 2단계');
+        const second = await page.evaluate(measureFields, ['oRegion', 'oOrgR', 'oOrgC', 'oType', 'oTerm', 'oMemNo', 'oOrg']);
+        checkFieldPair(second, 'oRegion', 'oOrgR', screen, '신청 2단계');
+        checkFieldPair(second, 'oOrgC', 'oType', screen, '신청 2단계');
+        // 자문위원 기수 | 위촉 번호는 어느 화면에서나 나란히 (넓은 화면에서는 위 입력란들과 칸을 맞춘다)
+        near(second.oTerm.y, second.oMemNo.y, '신청 2단계: 자문위원 기수와 위촉 번호는 같은 줄', screen.size === 'expanded' ? 1 : 4); leftOf(second.oTerm, second.oMemNo, '신청 2단계: 자문위원 기수 | 위촉 번호');
+        if (screen.size === 'expanded') { near(second.oTerm.x, second.oRegion.x, '신청 2단계: 자문위원 기수는 왼쪽 칸'); near(second.oMemNo.x, second.oOrgR.x, '신청 2단계: 위촉 번호는 오른쪽 칸'); }
+        above(second.oMemNo, second.oOrg, '신청 2단계: 소속은 자문위원 입력란 아래');
         await reach('#oNext', '신청 2단계');
         await page.locator('#oNext').click();
         await page.locator('#oAll').waitFor();
@@ -578,6 +769,136 @@ for (const engine of engines) {
       } finally { await context.close(); }
     });
   }
+
+  // 로그인 화면: 과정 소개는 넓은 화면에서만 붙는다. 단계가 바뀌어 화면을 다시 그려도 쓰던 내용과 초점이 남아야 한다
+  test(`${engine}: 로그인 화면은 단계가 바뀌어도 쓰던 내용이 남는다`, async () => {
+    const { context, page, errors } = await open(engine, { width: 820, height: 1180 }, 'demo=1');
+    try {
+      await page.locator('#authForm').waitFor();
+      await page.locator('#swBtn').click();   // 회원가입 양식으로
+      await page.locator('#aPw2').waitFor();
+      await page.locator('#aPw').fill('LocalScreenFixture-132');
+      await page.locator('#aPw2').fill('LocalScreenFixture-132');
+      await page.locator('#aEmail').fill('typed@example.invalid'); // 예약된 가상 주소(.invalid) dept-check: ignore
+      await page.evaluate(() => { window.__sameDocument = true; });
+      for (const [width, height, size] of [[1180, 820, 'expanded'], [390, 844, 'compact'], [1440, 900, 'expanded'], [744, 1133, 'medium']]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForFunction(expected => document.documentElement.dataset.size === expected && document.querySelector('.auth').dataset.layout === (expected === 'expanded' ? 'x' : ''), size);
+        await settle(page);
+        const where = `${width}x${height}로 바꾼 뒤 로그인 화면`;
+        checkScreen(await page.evaluate(measure), { width, height, size }, where);
+        const login = await page.evaluate(measureLogin);
+        assert.equal(login.intro !== null, size === 'expanded', `${where}: 과정 소개는 넓은 화면에서만`);
+        if (size === 'expanded') leftOf(login.side, login.main, `${where}: 과정 소개 | 입력 양식`);
+        assert.equal(await page.locator('#aEmail').inputValue(), 'typed@example.invalid', `${where}: 쓰던 이메일`); // dept-check: ignore
+        assert.equal(await page.locator('#aPw2').inputValue(), 'LocalScreenFixture-132', `${where}: 회원가입 양식과 쓰던 비밀번호 확인`);
+        assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'aEmail', `${where}: 초점`);
+        assert.equal(await page.evaluate(() => window.__sameDocument), true, `${where}: 다시 불러오지 않아야 함`);
+      }
+      assert.deepEqual(errors, [], '앱 오류');
+    } finally { await context.close(); }
+  });
+
+  // 수료증 진위 확인 화면(누리집, 주소의 verify=번호): 화면 단계마다 가운데 카드. 인쇄하면 단추 없이 확인 결과 카드만 나온다 (계획(안) 4장)
+  test(`${engine}: 수료증 진위 확인 화면은 가운데 카드로 보이고 확인 결과만 인쇄된다`, async () => {
+    for (const [width, height] of [[390, 844], [820, 1180], [1440, 900]]) {
+      const screen = { width, height, key: `${width}x${height}`, size: sizeClass(width) };
+      const { context, page, errors } = await enterDemo(engine, screen, 'p');
+      try {
+        const no = await page.evaluate(makeGraduate, [PASS_COUNT, MASKED_NAME]);
+        // [주소에 적는 번호, 결과, 보여야 하는 말]: 발급 대장에 있는 번호 · 없는 번호 · 형식이 틀린 번호
+        for (const [number, kind, message] of [[no, 'ok', '발급 기록이 있어요'], ['BS27-ZZZZZZ', 'bad', '발급 기록이 없어요'], ['1234', 'bad', '번호 형식이 맞지 않아요']]) {
+          const where = `${screen.key} 진위 확인 (${message})`;
+          await page.goto(`${origin}/?demo=seed&lang=ko&verify=${encodeURIComponent(number)}`, { waitUntil: 'domcontentloaded' });
+          await page.locator(`.card.verify.${kind}`).waitFor();
+          await settle(page);
+          const m = await page.evaluate(measure);
+          checkScreen(m, screen, where);
+          const v = await page.evaluate(measureVerify);
+          assert.equal(v.page, 'verify', `${where}: <html data-page="verify"> 표시 (인쇄 규칙이 이 화면을 알아본다)`);
+          assert.ok(v.text.includes(message) && v.text.includes(number), `${where}: 확인 결과와 번호가 보여야 함 (${v.text})`);
+          if (kind === 'ok') assert.ok(v.text.includes(MASKED_NAME) && !v.text.includes('시연 참가자'), `${where}: 이름은 가린 채로만 보여야 함`);
+          near(v.card.x + v.card.w / 2, m.vw / 2, `${where}: 카드는 가운데`);
+          if (screen.size === 'compact') near(v.card.w, m.vw - 40, `${where}: 좁은 화면의 카드 폭`);
+          else assert.ok(v.card.w <= 520 + 1, `${where}: 카드 폭 ${v.card.w} (최대 520)`);
+          assert.ok(v.card.y >= 0 && v.card.bottom <= m.vh + 1, `${where}: 카드가 한 화면에 다 보여야 함`);
+          assert.ok(v.button.h >= 44, `${where}: '앱으로 가기' 높이 ${v.button.h} (44 이상)`);
+          await shoot(page, engine, screen, `진위 확인-${kind}-${number.length}`);
+          // 인쇄 흉내: 확인 결과 카드만, 단추 없이, 종이 폭 안에서 가운데
+          await page.emulateMedia({ media: 'print' });
+          const printed = await page.evaluate(measureVerify);
+          await page.emulateMedia({ media: null });
+          assert.equal(printed.buttonDisplay, 'none', `${where}: 인쇄에는 단추를 넣지 않음`);
+          assert.ok(printed.card.w > 200 && printed.card.h > 100, `${where}: 인쇄에 확인 결과 카드가 나와야 함 (${printed.card.w}x${printed.card.h})`);
+          assert.ok(printed.card.w <= 130 * MM + 1, `${where}: 인쇄한 카드 폭 ${printed.card.w}px (130mm 이하)`);
+          near(printed.card.x + printed.card.w / 2, m.vw / 2, `${where}: 인쇄한 카드는 가운데`);
+          assert.ok(printed.text.includes(message) && printed.text.includes(number), `${where}: 인쇄에도 확인 결과와 번호가 있어야 함`);
+        }
+        assert.deepEqual(errors, [], '앱 오류');
+      } finally { await context.close(); }
+    }
+  });
+
+  // 수료증 인쇄 (계획(안) 5장 '수료증 발급'): 화면 보기와 인쇄(A4)를 나눈다. 인쇄 결과는 화면 폭·큰 글씨·움직임 설정과 무관하게 같아야 하고,
+  // 진위 확인 QR은 확인 주소로 읽혀야 한다. 종이에 찍은 QR을 사진기로 읽는 일은 사람이 확인한다 (docs/RESPONSIVE.ko.md).
+  test(`${engine}: 수료증 인쇄는 화면 폭과 무관하게 같은 결과이고 QR은 진위 확인 주소로 읽힌다`, async () => {
+    const lastDay = LECTURES.map(lecture => lecture.date).sort().pop();
+    const ended = Date.parse(`${lastDay}T23:00:00+09:00`);   // 과정 마지막 날 밤: 수료증이 발급된 뒤
+    const pdfs = [];
+    // [폭, 높이, 큰 글씨 설정, 움직임 허용]
+    for (const [width, height, large, motion] of [[390, 844, false, false], [820, 1180, true, false], [1440, 900, false, true]]) {
+      const screen = { width, height, key: `${width}x${height}`, size: sizeClass(width) };
+      const where = `${screen.key} 수료증 인쇄${large ? ' (큰 글씨)' : ''}${motion ? ' (움직임 허용)' : ''}`;
+      const { context, page, errors } = await enterDemo(engine, screen, 'p');
+      try {
+        if (motion) await page.emulateMedia({ reducedMotion: 'no-preference' });
+        const no = await page.evaluate(makeGraduate, [PASS_COUNT, MASKED_NAME]);
+        await reopen(page);
+        // 시계를 과정이 끝난 뒤로 옮기고, 인쇄 창은 열지 않고 부른 횟수만 센다
+        await page.evaluate(now => { Date.now = () => now; window.print = () => { window.__printed = (window.__printed || 0) + 1; }; }, ended);
+        await tab(page, 'me');
+        if (large) { await page.locator('#lgT').check({ force: true }); await page.waitForFunction(() => document.documentElement.classList.contains('large')); }
+        await page.locator('#printBtn').click();
+        await page.waitForFunction(() => window.__printed === 1);
+
+        await page.emulateMedia({ media: 'print' });
+        const c = await page.evaluate(measurePrintedCert);
+        await page.emulateMedia({ media: null });
+        assert.deepEqual(c.shown, ['printHost'], `${where}: 인쇄에는 수료증만 나와야 함`);
+        assert.equal(c.rootFont, '16px', `${where}: 인쇄의 기준 글자 크기는 설정과 무관하게 16px`);
+        assert.equal(c.bodyFont, '16px', `${where}: 인쇄의 본문 글자 크기는 설정과 무관하게 16px`);
+        assert.equal(c.animation, 'none', `${where}: 인쇄할 수료증은 움직이지 않아야 함`);
+        assert.equal(c.opacity, '1', `${where}: 인쇄할 수료증은 흐리지 않아야 함`);
+        assert.equal(c.transform, 'none', `${where}: 인쇄할 수료증은 밀려 있지 않아야 함`);
+        assert.equal(c.shadow, 'none', `${where}: 화면용 테두리 그림자는 찍지 않음`);
+        assert.equal(c.gleam, 'none', `${where}: 화면용 반짝임은 찍지 않음`);
+        assert.ok(c.cert.w <= 180 * MM + 1, `${where}: 수료증 폭 ${c.cert.w}px (180mm 이하)`);
+        near(c.cert.x + c.cert.w / 2, c.vw / 2, `${where}: 수료증은 가운데`);
+        // 공식 심벌(바탕·발급 기관): 수료증 테두리 안에, 원본 비율 그대로
+        assert.ok(c.mark.x >= c.cert.x && c.mark.right <= c.cert.right && c.mark.y >= c.cert.y && c.mark.bottom <= c.cert.bottom, `${where}: 바탕 심벌이 수료증 테두리 안에 있어야 함 (심벌 ${c.mark.y}~${c.mark.bottom} · 수료증 ${c.cert.y}~${c.cert.bottom})`);
+        near(c.markRatio.shown, c.markRatio.natural, `${where}: 바탕 심벌의 가로세로 비율`, 0.02);
+        near(c.sealRatio.shown, c.sealRatio.natural, `${where}: 발급 기관 심벌의 가로세로 비율`, 0.02);
+        // 진위 확인 QR: 종이에서 20mm, 수료증 안에 있고, 확인 주소로 읽힌다
+        assert.ok(c.qr, `${where}: 발급 대장에 오른 수료증에는 진위 확인 QR이 있어야 함`);
+        near(c.qr.w, 20 * MM, `${where}: QR 폭 (20mm)`); near(c.qr.h, 20 * MM, `${where}: QR 높이 (20mm)`);
+        assert.ok(c.qr.x >= c.cert.x && c.qr.right <= c.cert.right && c.qr.y >= c.cert.y && c.qr.bottom <= c.cert.bottom, `${where}: QR이 수료증 안에 있어야 함`);
+        assert.ok(c.text.includes('수료증') && c.text.includes('시연 참가자'), `${where}: 수료증에 이름이 있어야 함`);
+        assert.equal(await readQr(engine, c.qrMarkup), APP.verifyUrl + no, `${where}: QR에 담긴 주소`);
+
+        // 같은 종이: A4 한 쪽, 화면 폭이 달라도 한 글자도 다르지 않은 PDF (PDF 만들기는 Chromium만 된다)
+        if (engine === 'chromium') {
+          const pdf = await page.pdf({ preferCSSPageSize: true });
+          const body = pdfBody(pdf), paper = /\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/.exec(body);
+          assert.ok(paper, `${where}: PDF의 종이 크기를 읽지 못함`);
+          near(Number(paper[1]), 595.28, `${where}: 종이 폭 (A4 210mm = 595.28pt)`); near(Number(paper[2]), 841.89, `${where}: 종이 높이 (A4 297mm = 841.89pt)`);
+          assert.equal((body.match(/\/Type\s*\/Page\b(?!s)/g) || []).length, 1, `${where}: 한 쪽에 들어가야 함`);
+          pdfs.push([where, body]);
+        }
+        assert.deepEqual(errors, [], '앱 오류');
+      } finally { await context.close(); }
+    }
+    for (const [where, body] of pdfs.slice(1)) assert.ok(body === pdfs[0][1], `${where}: 인쇄 결과가 ${pdfs[0][0]}과 달라짐 (길이 ${body.length} · ${pdfs[0][1].length})`);
+  });
 
   // 회전·창 나누기: 단계가 바뀌어도 다시 불러오지 않고, 쓰던 글과 보던 화면이 그대로여야 한다
   test(`${engine}: 회전과 창 크기 변경에도 상태가 남는다`, async () => {

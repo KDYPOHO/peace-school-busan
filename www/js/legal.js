@@ -3,7 +3,7 @@
 //       정보통신망 이용촉진 및 정보보호 등에 관한 법률 제22조의2 (접근권한)
 import { APP, PRIVACY_OFFICER as PO, DEEP } from "./config.js";
 
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ORG = APP.org;
 const eff = () => { const [y, m, d] = APP.legalEffective.split("-").map(Number); return `${y}년 ${m}월 ${d}일`; };
 
@@ -164,4 +164,36 @@ export function termsHtml() {
 <p>이 약관에 관한 분쟁은 대한민국 법령에 따르며, 소송이 제기되는 경우 「민사소송법」에 따른 관할 법원으로 합니다.</p>
 <h2>부칙</h2>
 <p>이 약관은 ${eff()}부터 시행합니다. (버전 ${esc(APP.termsVersion)})</p>`;
+}
+
+// 긴 글 화면(privacy.html·terms.html)의 목차. 본문의 조 제목(h2)마다 번호표(id)를 달고, 그 자리로 가는 목록을 만든다.
+// 넓은 화면(840px 이상)에서만 왼쪽에 보이고(css/layout.css), 지금 읽는 조는 aria-current로 표시한다.
+// 이 파일은 문서 화면이 묶지 않은 채 바로 불러오므로, Chrome 69가 읽지 못하는 문법(?? ?.)은 쓰지 않는다.
+export function fillToc(doc, nav) {
+  const heads = Array.from(doc.querySelectorAll("h2"));
+  if (!nav || !heads.length) return;
+  heads.forEach((h, i) => { if (!h.id) h.id = "sec-" + (i + 1); });
+  nav.innerHTML = `<p class="doc-toc-title">목차</p><ol>${heads.map(h => `<li><a href="#${h.id}">${esc(h.textContent)}</a></li>`).join("")}</ol>`;
+  const links = Array.from(nav.querySelectorAll("a"));
+  let queued = false, hold = 0;
+  const show = current => links.forEach((a, i) => { if (i === current) a.setAttribute("aria-current", "location"); else a.removeAttribute("aria-current"); });
+  const mark = () => {
+    queued = false;
+    if (Date.now() < hold) return;
+    // 화면 위쪽에 닿은 마지막 제목이 지금 읽는 조. 끝까지 내렸으면 마지막 조.
+    let current = 0;
+    heads.forEach((h, i) => { if (h.getBoundingClientRect().top <= 96) current = i; });
+    if (window.pageYOffset > 0 && window.innerHeight + window.pageYOffset >= document.documentElement.scrollHeight - 2) current = heads.length - 1;
+    show(current);
+  };
+  // 목차에서 누른 조에는 바로 표시한다. 문서가 짧아 그 조가 화면 맨 위까지 올라오지 못해도, 누른 직후(0.8초)에는 표시를 옮기지 않는다
+  // (앱의 '나' 화면 묶음 메뉴와 같은 방식)
+  const jump = i => { hold = Date.now() + 800; show(i); };
+  links.forEach((a, i) => a.addEventListener("click", () => jump(i)));
+  window.addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(mark); } }, { passive: true });
+  window.addEventListener("resize", mark);
+  mark();
+  // 조 번호표는 여기서 달기 때문에, 주소에 조가 적혀 있어도(#sec-3) 브라우저가 처음에 그 자리로 가지 못한다. 한 번 데려다준다
+  const at = heads.map(h => "#" + h.id).indexOf(window.location.hash);
+  if (at > 0) { heads[at].scrollIntoView(); jump(at); }
 }

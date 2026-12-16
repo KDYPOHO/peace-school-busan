@@ -195,3 +195,55 @@ test("공식 로고: 화면 규칙이 심벌·시그니처를 돌리거나 기�
     }
   }
 });
+
+test("오래된 WebView 대비: 묶지 않고 바로 불러오는 문서 화면의 코드는 Chrome 69가 읽는 문법만 쓴다", () => {
+  // 처리방침·약관 화면(privacy.html·terms.html)은 js/legal.js를 묶음 없이 바로 불러온다. 묶음이 문법을 낮춰 주지 않으므로
+  // Chrome 80부터 읽는 ?? 와 ?. , Chrome 85부터 읽는 ||= &&= ??= , Chrome 75부터 읽는 숫자 구분 밑줄을 쓰면 화면이 비어 버린다.
+  const loaded = new Set();
+  const follow = file => {
+    if (loaded.has(file)) return;
+    loaded.add(file);
+    for (const m of read(file).matchAll(/(?:import|export)\s[^"';]*?from\s*["'](\.[^"']+)["']/g)) follow(path.posix.join(path.posix.dirname(file), m[1]));
+  };
+  for (const page of ["www/privacy.html", "www/terms.html"]) {
+    const scripts = [...read(page).matchAll(/<script type="module">([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    assert.equal(scripts.length, 1, `${page}: 문서 화면의 코드는 한 덩어리`);
+    for (const m of scripts[0].matchAll(/from\s*["'](\.[^"']+)["']/g)) follow(path.posix.join("www", m[1]));
+    assert.ok(!/\?\?|\?\.(?!\d)|(\|\||&&|\?\?)=/.test(scripts[0]), `${page}: 새 문법`);
+  }
+  assert.deepEqual([...loaded].sort(), ["www/js/config.js", "www/js/legal.js"], "문서 화면이 불러오는 파일");
+  for (const file of loaded) {
+    const code = read(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+    for (const [pattern, name] of [[/\?\?/, "??"], [/\?\.(?!\d)/, "?."], [/(\|\||&&)=/, "||= &&="], [/\b\d+_\d+\b/, "숫자 구분 밑줄"]]) {
+      const hit = pattern.exec(code);
+      assert.equal(hit, null, `${file}: ${name} 는 Chrome 69가 읽지 못한다 (${hit && code.slice(Math.max(0, hit.index - 30), hit.index + 20).trim()})`);
+    }
+  }
+});
+
+test("인쇄: 종이는 A4·여백 15mm로 정하고, 인쇄 결과가 화면 설정에 따라 달라지지 않게 기준 글자 크기를 고정한다", () => {
+  // 계획(안) 5장 '수료증 발급': 화면 보기와 인쇄를 나눈다. 인쇄는 화면 폭과 무관하게 같은 결과여야 한다.
+  const paper = rules["layout.css"].filter(rule => rule.at && /^@page\b/.test(rule.selector));
+  assert.equal(paper.length, 1, "@page 규칙은 하나");
+  assert.match(css["layout.css"].replace(/\/\*[\s\S]*?\*\//g, ""), /@page\s*\{\s*size\s*:\s*A4\s*;\s*margin\s*:\s*15mm\s*;?\s*\}/, "종이 크기와 여백");
+  const print = rules["layout.css"].filter(rule => rule.media.some(m => /^@media print$/.test(m)));
+  const decl = (selector, prop) => { const rule = print.find(r => r.selector.split(",").map(x => x.trim()).includes(selector)); return rule ? (rule.decls.find(([p]) => p === prop) || [])[1] : undefined; };
+  assert.equal(decl("html.large", "font-size"), "16px", "큰 글씨 설정이어도 인쇄의 기준 글자 크기는 16px");
+  assert.equal(decl("html.large body", "font-size"), "16px", "큰 글씨 설정이어도 인쇄의 본문 글자 크기는 16px");
+  assert.equal(decl("#printHost .cert", "animation"), "none", "인쇄할 수료증은 움직이지 않는다 (나타나는 움직임의 첫 장면은 투명)");
+  assert.equal(decl("#printHost .cert", "max-width"), "180mm", "수료증은 종이 폭(210mm - 여백 30mm) 안에");
+  // 앱 화면은 수료증만, 수료증 진위 확인 화면과 문서 화면은 내용을 그대로 찍는다
+  assert.ok(print.some(rule => rule.selector === 'html:not([data-page="verify"]) body:not(.doc) > *:not(#printHost)' && rule.decls.some(([p, v]) => p === "display" && v === "none")), "앱 화면에서 수료증 밖의 것을 감추는 규칙");
+});
+
+test("공식 로고: 그림 상자의 폭과 높이를 함께 정하면 원본 비율로 그린다 (object-fit: contain)", () => {
+  // 심벌 원본은 512x495로 정사각형이 아니다. 폭과 높이를 같은 값으로만 정하면 가로로 눌려 그려진다(비율 변형 금지).
+  const fixed = value => value && value !== "auto";
+  for (const name of LAYERS) {
+    for (const rule of rules[name]) {
+      if (rule.at || !/(\bimg|\.seal|\.signature)$/.test(rule.selector.split(",").pop().trim())) continue;
+      const get = prop => (rule.decls.find(([p]) => p === prop) || [])[1];
+      if (fixed(get("width")) && fixed(get("height"))) assert.equal(get("object-fit"), "contain", `${name}: ${rule.selector} 는 폭과 높이를 함께 정하므로 object-fit:contain이 있어야 함`);
+    }
+  }
+});

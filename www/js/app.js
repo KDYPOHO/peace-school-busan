@@ -12,7 +12,7 @@ const TERMS = ["제22기", "제21기"];
 // 자문위원은 운영진 인증 후에만 '인증됨'으로 표시 (인증 전: 인증 대기)
 const memberLabel = u => !u || !u.memberType ? "-" : u.memberType !== "자문위원" ? u.memberType : u.memberVerified === "verified" ? ("자문위원 " + (u.memberTerm || "") + " · 인증됨").replace("  ", " ") : u.memberVerified === "rejected" ? "자문위원 · 인증 반려" : "자문위원 · 인증 대기";
 const isPendingMember = u => u.memberType === "자문위원" && u.memberVerified !== "verified" && u.memberVerified !== "rejected";
-const memberFields = (d, px) => d.memberType !== "자문위원" ? "" : `<div class="row" style="gap:8px"><label class="f" style="flex:1">자문위원 기수<select id="${px}Term">${TERMS.map(t => `<option ${d.memberTerm === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label class="f" style="flex:1.4">위촉 번호 (선택)<input id="${px}MemNo" maxlength="20" value="${esc(d.memberNo || "")}" placeholder="위촉장 번호"></label></div><p class="small muted" style="margin:-4px 0 4px">자문위원은 운영진이 명단과 대조해 인증한 뒤 '인증됨'으로 표시돼요. 그전까지는 '인증 대기'예요.</p>`;
+const memberFields = (d, px) => d.memberType !== "자문위원" ? "" : `<div class="row pair"><label class="f" style="flex:1">자문위원 기수<select id="${px}Term">${TERMS.map(t => `<option ${d.memberTerm === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label class="f" style="flex:1.4">위촉 번호 (선택)<input id="${px}MemNo" maxlength="20" value="${esc(d.memberNo || "")}" placeholder="위촉장 번호"></label></div><p class="small muted" style="margin:-4px 0 4px">자문위원은 운영진이 명단과 대조해 인증한 뒤 '인증됨'으로 표시돼요. 그전까지는 '인증 대기'예요.</p>`;
 import { initCompat, refreshCompat } from "./compat.js";
 import { watchSize } from "./layout.js";
 import { fromPairs, DIALOGUE, PHASE_LABEL, PROGRAMS, programMinutes, programSchedule, isDialogueMember, sortTopics, tallyVotes, pickTopics, planTables, remainingMs, fmtRemain, summaryFlags, SUMMARY_NOTICE, AI_NOTICE } from "./dialogue.js";
@@ -368,7 +368,8 @@ const LAYOUTS = {
   staffs: () => tier                    // 수료증 발급 대장: 요약 → 표 → 표 | 미리보기
 };
 const layoutOf = () => (S.role === "p" && !S.profile ? "" : LAYOUTS[viewKey()] ? LAYOUTS[viewKey()]() : "");
-const authLayout = () => (xwide() ? "x" : "");
+// 로그인 화면의 갈래: 넓은 화면에서만 왼쪽에 과정 소개를 둔다 (계정 삭제 안내 화면은 한 줄 그대로)
+const authLayout = () => (xwide() && !deletionPage ? "x" : "");
 const peopleSub = () => S.peopleSub || (S.pendingApprovals.length ? "approvals" : "list");
 // 지금 화면이 나란히 보여 주는 상세의 종류
 function splitKind() {
@@ -698,9 +699,9 @@ const authMsg = e => AUTH_ERR[e && e.code] || "문제가 생겼어요. 잠시 �
 function renderAuth() {
   stopScanner();
   const signup = !deletionPage && S.authMode === "signup";
-  $("#root").innerHTML = `
-  <div class="auth">
-    <div class="logo"><img class="signature" src="img/puac-signature-ko.jpg" alt="민주평화통일자문회의"><b>${esc(APP.displayName)}</b><span>${esc(APP.cohortName)}</span>${testLabel()}</div>
+  const layout = authLayout();
+  const logo = `<div class="logo"><img class="signature" src="img/puac-signature-ko.jpg" alt="민주평화통일자문회의"><b>${esc(APP.displayName)}</b><span>${esc(APP.cohortName)}</span>${testLabel()}</div>`;
+  const body = `
     <div style="display:flex;justify-content:center;margin:-4px 0 12px">${langChips()}</div>
     ${B.seeded && !deletionPage ? `<section class="card" id="demoCard"><h2 style="margin:0 0 4px">시연 화면 들어가기</h2><p class="small muted" style="margin:0 0 12px">모든 이름과 기록은 가상 자료이며 이 기기에만 저장돼요. 시연 시각은 2027. 5. 15.(토) 3강 진행 중으로 맞춰져 있어요.</p><div class="form"><button class="btn block" type="button" data-demo="p">참가자로 보기</button><button class="btn block" type="button" data-demo="a">관리자로 보기</button><button class="btn ghost block" type="button" data-demo="j">심사위원으로 보기</button><button class="btn ghost mini" type="button" id="demoReset">시연 자료 처음 상태로</button></div></section>` : ""}
     <section class="card" ${B.seeded && !deletionPage ? "hidden" : ""}>
@@ -720,7 +721,10 @@ function renderAuth() {
       </div>
     </section>
     ${B.mode === "demo" && !B.seeded ? `<p class="note">${deletionPage ? "서버에 연결할 수 없어요. 연결을 확인한 뒤 페이지를 다시 열어 주세요." : "체험 모드: 이 기기에만 저장돼요. 아무 이메일로나 들어가 볼 수 있어요."}</p>` : ""}
-    <p class="note"><button class="btn ghost mini" id="pvBtn"><b>개인정보 처리방침</b></button> <button class="btn ghost mini" id="tmBtn">이용약관</button> <button class="btn ghost mini" id="pmBtn">앱 접근권한</button></p>
+    <p class="note"><button class="btn ghost mini" id="pvBtn"><b>개인정보 처리방침</b></button> <button class="btn ghost mini" id="tmBtn">이용약관</button> <button class="btn ghost mini" id="pmBtn">앱 접근권한</button></p>`;
+  // 넓은 화면: 왼쪽 과정 소개 | 오른쪽 입력 양식. 좁은·중간 화면은 한 줄로 쌓는다(휴대폰 화면은 그대로)
+  $("#root").innerHTML = `
+  <div class="auth" data-layout="${layout}">${layout === "x" ? `<div class="auth-pair"><div class="auth-side">${logo}${courseIntro()}</div><div class="auth-main">${body}</div></div>` : logo + body}
   </div>`;
   const err = m => ($("#aErr").textContent = m || "");
   $$("[data-demo]").forEach(b => (b.onclick = () => B.enterDemo(b.dataset.demo)));
@@ -747,6 +751,22 @@ function renderAuth() {
     try { signup ? await B.signUpEmail(em, pw) : await B.signInEmail(em, pw); }
     catch (e2) { err(authMsg(e2)); btn.disabled = false; btn.textContent = signup ? "가입하기" : "로그인"; }
   };
+}
+
+// 넓은 화면의 로그인 화면 왼쪽에 놓는 과정 소개. 일정·장소·정원·수료 기준은 config.js의 값을 그대로 보여 준다(새 자료 없음)
+function courseIntro() {
+  const by0 = APP.year - 39, by1 = APP.year - 19;
+  return `<section class="card auth-intro" aria-label="과정 소개">
+    <div class="eyebrow">과정 소개</div>
+    ${cardH("기본과정 일정", '<span class="small muted">한국 시간 기준</span>')}
+    <p class="lead">${esc(VENUE)} · 두 방식 모두 출석으로 인정돼요.</p>
+    <div class="list" role="list">${LECTURES.map(l => `<div class="li" role="listitem"><div class="dot">${l.n}강</div><div class="body"><div class="k">${esc(l.title)}</div><div class="small muted">${fmtDate(l.date)} ${l.start}~${l.end}${localTimeNote(l)}${l.tag ? " · " + l.tag : ""}</div></div></div>`).join("")}</div>
+    <ul class="intro-facts small muted">
+      <li>대상: 만 19세~39세 청년 (${by0}~${by1}년생)</li>
+      <li>${LECTURES.length}강 중 ${PASS_COUNT}강 이상 출석하면 수료예요.</li>
+      <li>전국 어디서나 참여할 수 있어요. 현장 정원은 ${ONSITE_CAP}명이에요.</li>
+    </ul>
+  </section>`;
 }
 
 function legalSheet(html) { sheet(`${currentLang() === "en" ? `<p class="small muted" style="margin:0 0 12px">This document is provided in Korean, which is the official version. If anything is unclear, ask staff from the Attendance tab.</p>` : ""}<div class="legal" data-noi18n>${html}</div>`); }
@@ -3007,6 +3027,7 @@ function connectionError(retry) {
 
 // 수료증 진위 확인 화면(로그인 없음). 발급 대장에 번호가 있으면 가린 이름과 과정만 보여 줌
 async function renderVerify() {
+  document.documentElement.dataset.page = "verify";   // 인쇄 규칙(css/layout.css)이 이 화면에서는 확인 결과 카드를 그대로 찍는다
   const box = (cls, title, body) => `<div class="auth"><section class="card verify ${cls}"><div class="eyebrow">${esc(APP.org)}</div><h2>수료증 진위 확인</h2><p class="small muted" style="margin:0 0 12px">번호 <b class="num">${esc(verifyNo)}</b></p><div class="verify-result"><b>${title}</b>${body}</div><a class="btn ghost block" href="./" style="margin-top:14px">앱으로 가기</a></section></div>`;
   $("#root").innerHTML = box("", "확인 중…", "");
   if (!/^BS27-[A-Z0-9]{6}$/.test(verifyNo)) { $("#root").innerHTML = box("bad", "번호 형식이 맞지 않아요", '<p class="small">수료증의 QR을 다시 찍어 주세요.</p>'); return; }

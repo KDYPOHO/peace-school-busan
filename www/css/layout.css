@@ -36,6 +36,8 @@ nav.tabs .ind{bottom:4px;height:3px}
 .no-flexgap .auth::before,.no-flexgap .auth::after{margin:0}
 /* 수강 신청처럼 긴 양식은 위에서부터 */
 .auth.from-top::before{display:none}
+/* 넓은 화면의 로그인: 왼쪽 과정 소개 | 오른쪽 입력 양식. 두 묶음(.auth-side, .auth-main)은 넓은 화면에서만 그려진다 */
+.auth-side,.auth-main{display:flex;flex-direction:column;gap:16px;min-width:0}
 
 /* 출석 스캐너: 칸의 폭을 따르고 카메라 비율은 그대로 */
 #reader{width:100%;max-width:520px;margin:10px auto}
@@ -49,6 +51,12 @@ nav.tabs .ind{bottom:4px;height:3px}
 .freeze-col tbody th,.freeze-col thead th:first-child{position:sticky;left:0;z-index:1}
 .splash{position:fixed;top:0;right:0;bottom:0;left:0;z-index:40}
 .success{position:fixed;top:0;right:0;bottom:0;left:0;z-index:35}
+
+/* ---------- 긴 글 화면 (처리방침·약관): 본문 최대 720px. 목차는 넓은 화면에서만 보인다 ---------- */
+body.doc{overflow:auto;max-width:calc(var(--read-max) + 2 * var(--gutter));margin:0 auto;padding:24px var(--gutter);padding-left:max(var(--gutter),env(safe-area-inset-left,0px));padding-right:max(var(--gutter),env(safe-area-inset-right,0px))}
+.doc-toc{display:none}
+/* 목차에서 조를 누르면 제목이 화면 맨 위에 붙지 않고 조금 내려와 보인다 */
+body.doc h2{scroll-margin-top:24px}
 
 /* 아주 좁은 휴대폰(360px 이하) 보조 규칙: 빠른 메뉴를 두 칸씩 */
 @media (max-width:360px){
@@ -233,16 +241,48 @@ nav.tabs .ind{bottom:4px;height:3px}
   main > .split[data-split="user"]{grid-template-columns:minmax(0,1fr) minmax(300px,34%)}
   /* 수료증 발급 대장: 표와 미리보기를 반반 */
   main > .split[data-split="cert"]{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+
+  /* 로그인: 과정 소개와 입력 양식을 나란히. 짧은 쪽은 세로 가운데에 둔다 */
+  .auth > .auth-pair{max-width:1000px;display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);column-gap:var(--s6);align-items:center}
+  /* 수강 신청: 입력란 2열. 제목·안내·동의·단추는 한 줄 전체. 비어 있는 자리(협의회·자문위원 칸)는 칸을 차지하지 않는다 */
+  .auth.from-top > *{max-width:760px}
+  #obForm{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:var(--s4);row-gap:12px}
+  #obForm > *{grid-column:1 / -1}
+  #obForm > label.f,#obForm > #oOrgCWrap{grid-column:auto}
+  #obForm > #oOrgCWrap:empty,#obForm > #oMemWrap:empty{display:none}
+  #obForm .row.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:var(--s4);align-items:start}
+
+  /* 처리방침·약관: 왼쪽 목차(밀어도 자리에 남음) | 본문(최대 720px). 둘을 묶어 가운데에 둔다 */
+  body.doc{display:grid;grid-template-columns:var(--menu-w) minmax(0,var(--read-max));column-gap:var(--s6);justify-content:center;align-content:start;max-width:none;height:auto;min-height:100%}
+  body.doc > .doc-toc{display:block;grid-column:1;grid-row:1 / span 2;position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow-y:auto}
+  body.doc > main{grid-column:2;grid-row:1}
+  body.doc > p{grid-column:2;grid-row:2}
 }
 
-/* ---------- 긴 글 화면 (처리방침·약관): 본문 최대 720px ---------- */
-body.doc{overflow:auto;max-width:calc(var(--read-max) + 2 * var(--gutter));margin:0 auto;padding:24px var(--gutter);padding-left:max(var(--gutter),env(safe-area-inset-left,0px));padding-right:max(var(--gutter),env(safe-area-inset-right,0px))}
-
-/* ---------- 인쇄: 수료증만 A4에 ---------- */
+/* ---------- 인쇄 (A4, 여백 15mm): 앱에서는 수료증만. 수료증 진위 확인 화면과 처리방침·약관은 내용을 그대로 ---------- */
 #printHost{display:none}
+@page{size:A4;margin:15mm}
 @media print{
+  /* 인쇄 결과는 화면 폭·큰 글자 설정과 무관하게 같아야 한다: 기준 글자 크기와 높이를 고정 */
+  html,html.large{font-size:16px}
+  html.large body{font-size:16px}
+  html,body{height:auto}
   body{overflow:visible;background:#fff}
-  body > *:not(#printHost){display:none}
+  html:not([data-page="verify"]) body:not(.doc) > *:not(#printHost){display:none}
   #printHost{display:block}
-  #printHost .cert{box-shadow:none;margin:0 auto;max-width:180mm;font-size:13pt}
+  /* 수료증: 종이 폭(180mm)에 맞추고, 화면용 테두리 그림자·반짝임·나타나는 움직임은 빼고 찍는다 */
+  #printHost .cert{box-shadow:none;margin:0 auto;max-width:180mm;font-size:13pt;animation:none}
+  #printHost .cert::before{display:none}
+  /* 종이에서는 수료증이 넓고 낮아진다. 바탕 심벌이 테두리 밖으로 나가지 않게 수료증의 폭 56%·높이 86% 안에 원본 비율로 그린다 */
+  #printHost .watermark img{position:absolute;top:7%;left:22%;width:56%;height:86%;object-fit:contain}
+  /* 진위 확인 QR은 종이에서 20mm로 찍는다 (화면 크기 그대로면 약 12.7mm라 인식 여유가 적다). 흰 테두리 3px은 그대로 */
+  #printHost .cert-qr{width:calc(20mm + 6px)}
+  /* 수료증 진위 확인 화면(<html data-page="verify">): 확인 결과 카드만 가운데에, 단추 없이 */
+  html[data-page="verify"] .phone,html[data-page="verify"] .auth{display:block;height:auto;overflow:visible;padding:0;background:none}
+  html[data-page="verify"] .auth::before,html[data-page="verify"] .auth::after{display:none}
+  html[data-page="verify"] .auth > .card{width:auto;max-width:130mm;margin:0 auto;box-shadow:none}
+  html[data-page="verify"] .auth .btn{display:none}
+  /* 처리방침·약관: 목차와 아래쪽 이동 링크 없이 본문만 종이 폭에 */
+  body.doc{display:block;max-width:none;padding:0}
+  body.doc > .doc-toc,body.doc > p{display:none}
 }

@@ -82,6 +82,7 @@ nav.tabs button.new-reply::after{content:"";position:absolute;top:5px;left:calc(
 
 /* ---------- 작은 도구 ---------- */
 .row{display:flex;gap:10px;align-items:center}
+.row.pair{gap:8px}   /* 나란히 놓는 입력 칸 두 개 (자문위원 기수·위촉 번호) */
 .p-row{display:flex;gap:8px;align-items:center}
 .between{justify-content:space-between}
 .shrink{min-width:0;overflow-wrap:anywhere}   /* 이름·전자우편처럼 길이를 모르는 글: 옆 단추를 밀어내지 않고 줄을 바꾼다 */
@@ -252,7 +253,7 @@ td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
 .cert p{font-size:.85rem;line-height:1.9;margin:0 0 14px;text-align:justify;word-break:keep-all}
 .cert .date{font-size:.85rem;margin-bottom:12px}
 .cert .issuer{font-weight:700;font-size:.98rem;display:flex;align-items:center;justify-content:center;gap:8px}
-.cert .issuer img{width:40px;height:40px}
+.cert .issuer img{width:40px;height:40px;object-fit:contain}
 .cert.locked{opacity:.55}
 .cert:not(.locked)::before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;background:linear-gradient(110deg,transparent 30%,rgba(255,240,200,.65) 50%,transparent 70%);background-size:250% 100%;pointer-events:none;border-radius:6px}
 .cert-qr{position:absolute;right:14px;top:12px;width:54px;text-align:center;font-size:.55rem;color:#5A6478;background:#fff;padding:3px;border-radius:4px}
@@ -298,6 +299,10 @@ td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
 .auth .logo .signature{width:100%;max-width:300px;height:auto;padding:8px 10px;border-radius:12px;background:#fff}
 .auth .logo b{font-family:var(--f-serif);font-size:1.45rem}
 .auth .logo span{font-size:.8rem;color:var(--muted)}
+/* 과정 소개 (넓은 화면의 로그인 왼쪽) */
+.auth-intro .eyebrow{margin-bottom:var(--s1)}
+.intro-facts{margin:var(--s3) 0 0;padding-left:1.2em}
+.intro-facts li + li{margin-top:var(--s1)}
 
 /* ---------- 하위 구분(탭 안의 탭) ---------- */
 .subseg{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:var(--r-md);background:var(--glass-2);border:1px solid var(--glass-line)}
@@ -453,6 +458,13 @@ details[open]>summary::before{transform:rotate(90deg)}
 .legal-t td{white-space:normal;overflow-wrap:anywhere}   /* 동의·처리방침 표의 긴 문장과 주소는 줄을 바꾼다 (자료 표의 한 줄 규칙을 물려받지 않음) */
 .legal-d{margin:-2px 0 4px 28px;font-size:.8rem}
 .legal-d summary{cursor:pointer;color:var(--brand-2)}
+/* 긴 글 화면(처리방침·약관)의 목차: 넓은 화면에서만 보인다(css/layout.css). 지금 읽는 조를 색과 왼쪽 줄로 표시 */
+.doc-toc{font-size:var(--t-sm);line-height:1.45}
+.doc-toc-title{margin:0 0 var(--s2);font-weight:700}
+.doc-toc ol{list-style:none;margin:0;padding:0;border-left:2px solid var(--line)}
+.doc-toc a{display:flex;align-items:center;min-height:var(--tap);margin-left:-2px;padding:var(--s1) var(--s3);border-left:2px solid transparent;color:var(--muted);text-decoration:none}
+.doc-toc a:hover{color:var(--ink)}
+.doc-toc a[aria-current]{color:var(--brand-2);border-left-color:var(--brand-2);font-weight:600}
 
 /* ---------- 움직임 ----------
    움직임을 줄이도록 설정한 기기에서는 아래 묶음 전체가 적용되지 않는다.

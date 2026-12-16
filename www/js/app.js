@@ -1233,7 +1233,7 @@ function certHtml(p, locked) {
     <div class="who">성&emsp;&emsp;명 : <span data-noi18n>${esc(p.name)}</span><br>${p.org ? `소&emsp;&emsp;속 : ${esc(p.org)}<br>` : ""}과&emsp;&emsp;정 : 기본과정 (${LECTURES.length}강)</div>
     <p>위 사람은 ${esc(APP.org)}가 주관하고 ${esc(APP.partner)}가 운영에 협력한 「${APP.year} ${esc(APP.name)} · ${esc(APP.cohortName)}」 기본과정을 성실히 이수하였기에 이 증서를 수여합니다.</p>
     <div class="date">${end[0]}년 ${end[1]}월 ${end[2]}일</div>
-    <div class="issuer"><img src="img/symbol.png" alt="">${esc(APP.org)}</div>
+    <div class="issuer"><img src="img/symbol.png" alt="">${esc(APP.certIssuer)}</div>
     ${!locked && S.myCert ? `<div class="cert-qr" aria-hidden="true">${qrSvg(APP.verifyUrl + encodeURIComponent(p.no))}<span>진위 확인</span></div>` : ""}
   </div>`;
 }
@@ -2496,13 +2496,13 @@ function connectionError(retry) {
 
 // 수료증 진위 확인 화면(로그인 없음). 발급 대장에 번호가 있으면 가린 이름과 과정만 보여 줌
 async function renderVerify() {
-  const box = (cls, title, body) => `<div class="auth"><section class="card verify ${cls}"><div class="eyebrow">${esc(APP.org)}</div><h2>수료증 진위 확인</h2><p class="small muted" style="margin:0 0 12px">번호 <b class="num">${esc(verifyNo)}</b></p><div class="verify-result"><b>${title}</b>${body}</div><a class="btn ghost block" href="./" style="margin-top:14px">앱으로 가기</a></section></div>`;
+  const box = (cls, title, body) => `<div class="auth"><section class="card verify ${cls}"><div class="eyebrow">${esc(APP.certIssuer)}</div><h2>수료증 진위 확인</h2><p class="small muted" style="margin:0 0 12px">번호 <b class="num">${esc(verifyNo)}</b></p><div class="verify-result"><b>${title}</b>${body}</div><a class="btn ghost block" href="./" style="margin-top:14px">앱으로 가기</a></section></div>`;
   $("#root").innerHTML = box("", "확인 중…", "");
   if (!/^BS27-[A-Z0-9]{6}$/.test(verifyNo)) { $("#root").innerHTML = box("bad", "번호 형식이 맞지 않아요", '<p class="small">수료증의 QR을 다시 찍어 주세요.</p>'); return; }
   try {
     const c = await B.getCert(verifyNo);
     $("#root").innerHTML = c
-      ? box("ok", "발급 기록이 있어요", `<dl class="facts"><dt>성명</dt><dd data-noi18n>${esc(c.name)}</dd><dt>과정</dt><dd>${esc(APP.year + " " + APP.name + " · " + APP.cohortName)} ${esc(c.course)}</dd><dt>발급</dt><dd>${esc(APP.org)}</dd></dl><p class="small muted" style="margin:8px 0 0">이름 일부는 개인정보 보호를 위해 가렸어요.</p>`)
+      ? box("ok", "발급 기록이 있어요", `<dl class="facts"><dt>성명</dt><dd data-noi18n>${esc(c.name)}</dd><dt>과정</dt><dd>${esc(APP.year + " " + APP.name + " · " + APP.cohortName)} ${esc(c.course)}</dd><dt>발급</dt><dd>${esc(APP.certIssuer)}</dd></dl><p class="small muted" style="margin:8px 0 0">이름 일부는 개인정보 보호를 위해 가렸어요.</p>`)
       : box("bad", "발급 기록이 없어요", '<p class="small">번호를 다시 확인하거나 발급 기관에 문의해 주세요. 보관 기간이 지나 기록을 파기했을 수도 있어요.</p>');
   } catch { $("#root").innerHTML = box("bad", "확인하지 못했어요", '<p class="small">연결을 확인한 뒤 다시 열어 주세요.</p>'); }
 }

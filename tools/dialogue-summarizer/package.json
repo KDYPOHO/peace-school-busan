@@ -1,0 +1,18 @@
+{
+  "name": "psb-dialogue-summarizer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "사회적 대화 서기 메모를 운영진 노트북에서 AI로 정리해 앱에 초안으로 올리는 프로그램",
+  "scripts": {
+    "start": "node summarize.mjs",
+    "start:ai": "node summarize.mjs --ai",
+    "once": "node summarize.mjs --once",
+    "once:ai": "node summarize.mjs --once --ai",
+    "sample": "node summarize.mjs --sample sample-notes.json",
+    "test": "node --test summarize.test.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.21.0"
+  }
+}

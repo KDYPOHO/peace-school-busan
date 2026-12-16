@@ -1,6 +1,6 @@
 // 반응형 배치 시험 (앱 반응형 개발 계획(안) 2026. 12. 11. 7장)
 // 시연판(PSB_BUILD_MODE=demo, 가상 자료)을 8개 화면 폭에서 참가자·운영진으로 열어
-// 화면 단계, 메뉴 위치, 가로 넘침, 앱 틀 높이를 확인함. 서버·에뮬레이터 없이 실행됨.
+// 화면 단계, 메뉴 위치, 가로 넘침, 앱 틀 높이를 확인함. 사회적 대화 화면도 넘침을 봄. 서버·에뮬레이터 없이 실행됨.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -92,6 +92,12 @@ for (const [engineName, engine] of engines) {
             assert.ok(m.main.x >= m.nav.w - 1, `${where}: 본문이 메뉴와 겹침`);
             assert.equal(Math.round(m.nav.w), size === 'medium' ? 88 : 232, `${where}: 메뉴 폭`);
           }
+          // 사회적 대화 화면(자문위원 '대화' 탭, 운영진 '과정 > 사회적 대화')도 넘치지 않음
+          await page.locator(role === 'p' ? '[data-tab="dlg"]' : '[data-tab="course"]').click();
+          await page.locator(role === 'p' ? '#noteText' : '#dlgProgram').waitFor();
+          const d = await measure(page);
+          assert.ok(d.docW <= width, `${where} 사회적 대화: 문서 폭 ${d.docW}px`);
+          assert.deepEqual(d.overflow, [], `${where} 사회적 대화: 본문 밖으로 넘친 요소`);
           await page.close();
         }
       }

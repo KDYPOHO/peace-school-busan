@@ -2251,27 +2251,30 @@ function syncTableSubs() {
   const key = (staffSide ? "a" : "p") + want.join(",") + (myTableRole() === "facilitator" ? "f" : "");
   if (key === tableSubKey) return;
   tableSubKey = key; tableSubs.forEach(u => u?.()); tableSubs = [];
-  for (const n of want) tableSubs.push(B.watchNote(n, r => { if (r) { S.notes[n] = r; refresh(); } }));
-  if (!staffSide && myTableRole() === "facilitator") tableSubs.push(B.watchSummary(S.myTable, r => { S.mySummary = r; refresh(); }));
+  for (const n of want) tableSubs.push(B.watchNote(n, r => { if (r) { S.notes[n] = r; refreshDlg(); } }));
+  if (!staffSide && myTableRole() === "facilitator") tableSubs.push(B.watchSummary(S.myTable, r => { S.mySummary = r; refreshDlg(); }));
 }
+// 사회적 대화 자료는 그 화면에서만 보이므로, 다른 화면일 때는 다시 그리지 않음(구형 Android 웹뷰 부담 줄임)
+const dlgVisible = () => S.role === "p" ? S.tab.p === "dlg" : S.tab.a === "course" && courseSub() === "dlg";
+const refreshDlg = () => { if (dlgVisible()) refresh(); };
 function startDialogue(staffSide) {
   const push = staffSide ? f => staffUnsubs.push(f) : f => unsubs.push(f);
   if (staffSide ? S._dlgStaff : S._dlgMember) return;
   if (staffSide) S._dlgStaff = true; else S._dlgMember = true;
   if (!S._dlgCommon) {
     S._dlgCommon = true;
-    push(B.watchDialogue(r => { if (r) { if (r.startAt !== S.dlg.startAt) S._dlg5Toast = S._dlgEndToast = false; S.dlg = r; } refresh(); }));
-    push(B.watchTopics(r => { S.topics = r; refresh(); }));
-    push(B.watchTables(r => { S.tables = r; syncTableSubs(); refresh(); }));
+    push(B.watchDialogue(r => { if (r) { if (r.startAt !== S.dlg.startAt) S._dlg5Toast = S._dlgEndToast = false; S.dlg = r; } refreshDlg(); }));
+    push(B.watchTopics(r => { S.topics = r; refreshDlg(); }));
+    push(B.watchTables(r => { S.tables = r; syncTableSubs(); refreshDlg(); }));
   }
   if (staffSide) {
-    push(B.watchVotes(r => { S.votes = r; S.liveTally = tallyVotes(r, S.topics.filter(t => t.kind === "choice").map(t => t.id)); refresh(); }));
-    push(B.watchTableAssign(r => { S.tableAssign = r; refresh(); }));
-    push(B.watchSummaries(r => { S.summaries = r; refresh(); }));
+    push(B.watchVotes(r => { S.votes = r; S.liveTally = tallyVotes(r, S.topics.filter(t => t.kind === "choice").map(t => t.id)); refreshDlg(); }));
+    push(B.watchTableAssign(r => { S.tableAssign = r; refreshDlg(); }));
+    push(B.watchSummaries(r => { S.summaries = r; refreshDlg(); }));
   } else {
-    push(B.watchMyVote(r => { S.myVote = r; refresh(); }));
-    push(B.watchMyTable(r => { S.myTable = r; syncTableSubs(); refresh(); }));
-    push(B.watchPublishedSummaries(r => { S.published = r; refresh(); }));
+    push(B.watchMyVote(r => { S.myVote = r; refreshDlg(); }));
+    push(B.watchMyTable(r => { S.myTable = r; syncTableSubs(); refreshDlg(); }));
+    push(B.watchPublishedSummaries(r => { S.published = r; refreshDlg(); }));
   }
   push(() => { tableSubs.forEach(u => u?.()); tableSubs = []; tableSubKey = ""; S._dlgCommon = S._dlgStaff = S._dlgMember = false; });
 }

@@ -389,7 +389,7 @@ for (const engine of engines) {
           await page.locator('#aPw2').fill('LocalScreenFixture-132');
         };
         // 체험 모드에서는 첫 계정이 운영진이 되므로, 운영진 계정을 먼저 만들고 나온 뒤 참가자로 가입한다
-        await signUp('operator@example.invalid');
+        await signUp('operator@example.invalid'); // 예약된 가상 주소(.invalid) dept-check: ignore
         await page.locator('#aBtn').click();
         await page.locator('[data-console-out]').click();
         await page.locator('#cok').click();
@@ -445,6 +445,24 @@ for (const engine of engines) {
         assert.equal(await page.locator('#helpText').inputValue(), '회전해도 남아야 하는 글', `${where}: 쓰던 글`);
         assert.equal(await page.evaluate(() => window.__sameDocument), true, `${where}: 다시 불러오지 않아야 함`);
       }
+      assert.deepEqual(errors, [], '앱 오류');
+    } finally { await context.close(); }
+  });
+
+  // 최소 지원 환경(Android 7.0, Chrome 69 WebView)에는 globalThis가 없다. 그 이름 없이도 앱이 시작되어야 한다.
+  // (실제 기기 확인은 Actions의 Android 7.0 에뮬레이터 검사가 하고, 여기서는 같은 실수를 먼저 잡는다)
+  if (engine === 'chromium') test(`${engine}: globalThis가 없는 오래된 WebView에서도 앱이 시작된다`, async () => {
+    const context = await browsers[engine].newContext({ viewport: { width: 360, height: 640 }, reducedMotion: 'reduce', locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+    context.setDefaultTimeout(15_000);
+    await context.route('**/*', route => (new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()));
+    await context.addInitScript(() => { delete window.globalThis; });
+    try {
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.goto(`${origin}/?demo=1&lang=ko`, { waitUntil: 'domcontentloaded' });
+      await page.locator('#authForm').waitFor();
+      await page.locator('.auth img.signature').waitFor();
       assert.deepEqual(errors, [], '앱 오류');
     } finally { await context.close(); }
   });

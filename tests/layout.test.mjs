@@ -127,6 +127,15 @@ test("오래된 WebView 대비: 토큰에는 max()·min()·clamp()를 넣지 않
   }
 });
 
+test("오래된 WebView 대비: 앱 코드는 Chrome 69에 없는 globalThis를 쓰지 않는다", () => {
+  // 묶음(esbuild)은 문법만 낮춰 줄 뿐 없는 이름을 채워 주지 않는다. Chrome 71부터 생긴 globalThis를 쓰면
+  // 최소 지원 환경(Android 7.0, Chrome 69 WebView)에서 "globalThis is not defined"로 앱이 시작되지 않는다.
+  for (const file of readdirSync(path.join(root, "www/js")).filter(name => name.endsWith(".js"))) {
+    const code = read("www/js/" + file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+    assert.ok(!/\bglobalThis\b/.test(code), `www/js/${file}: globalThis 대신 window를 쓴다`);
+  }
+});
+
 test("움직임 줄이기: 움직임(animation·transition)은 '움직임 허용' 묶음 안에서만 선언한다", () => {
   for (const name of LAYERS) {
     for (const rule of rules[name]) {

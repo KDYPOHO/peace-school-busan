@@ -15,7 +15,9 @@ export function sizeClass(width) {
 // 화면 단계를 <body data-size="...">에 적어 두고, 단계가 바뀔 때마다 알려 준다.
 // 판정은 CSS와 똑같이 미디어쿼리로 한다(회전·창 나누기·확대에도 CSS와 어긋나지 않게).
 // 돌려주는 함수를 부르면 지금 단계를 알 수 있다.
-export function watchSize(onChange, win = globalThis) {
+// 기본값은 window: globalThis는 Chrome 71부터 있는 이름이라 최소 지원 환경(Android 7.0의 Chrome 69 WebView)에서는
+// 오류가 나 앱이 시작되지 않는다.
+export function watchSize(onChange, win = window) {
   const doc = win.document;
   const medium = win.matchMedia(`(min-width:${BREAKPOINTS.medium}px)`);
   const expanded = win.matchMedia(`(min-width:${BREAKPOINTS.expanded}px)`);

@@ -140,6 +140,19 @@ button.li:first-child{border-top:0}
 .inbox-item{display:grid;gap:3px;width:100%;min-height:44px;padding:10px 8px;text-align:start;color:inherit;background:transparent;border:0;border-bottom:1px solid var(--line);font:inherit;overflow-wrap:anywhere}
 .inbox-item:focus-visible,[id^="reply-"]:focus-visible{outline:2px solid var(--brand-2);outline-offset:2px;border-radius:8px}
 
+/* ---------- 목록·상세 2분할의 모양 (자리는 layout.css) ---------- */
+/* 지금 상세 칸에 보이는 항목: 옅은 남색 띠 (양옆으로 조금 넓힌다) */
+.li[aria-current="true"]{background:var(--brand-soft);box-shadow:-10px 0 0 var(--brand-soft),10px 0 0 var(--brand-soft)}
+.inbox-item[aria-current="true"]{background:var(--brand-soft)}
+.pane-list .li .chev{display:none}
+.pane-list .list > .li:first-child{padding-top:12px}
+.pane-list .list > .li:last-child{padding-bottom:12px}
+.pane-detail h2{font-size:var(--t-lg);margin:0 0 var(--s1)}
+.pane-detail .empty{min-height:220px;justify-content:center}
+.inbox-pane{border-left:1px solid var(--line)}
+.inbox-pane h2{font-size:var(--t-lg);margin:0 0 var(--s1)}
+.inquiry-preview{overflow-wrap:anywhere;margin-top:3px;font-size:var(--t-sm)}
+
 /* ---------- 진행 막대·통계 ---------- */
 .bar{height:8px;border-radius:99px;background:var(--glass-2);border:1px solid var(--glass-line);overflow:hidden}
 .bar i{display:block;height:100%;background:var(--brand-2);border-radius:99px}
@@ -203,6 +216,15 @@ table{border-collapse:collapse;width:100%;font-size:.82rem}
 th,td{padding:8px 6px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
 th{font-size:.72rem;color:var(--muted);font-weight:600}
 td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+/* 고르는 표(참가자 명단·승인 대기): 머리글과 이름 열은 밀어도 남으므로 바탕을 채운다 */
+.pick-table th,.pick-table td{vertical-align:middle}
+.pick-table td.wrap{white-space:normal;overflow-wrap:anywhere;min-width:120px}
+.pick-table th,.pick-table td{background:var(--surface)}
+.pick-table tbody th{font-size:inherit;color:inherit}
+.pick-table tbody tr{cursor:default}
+.pick-table tr[aria-current="true"] > th,.pick-table tr[aria-current="true"] > td{background:linear-gradient(var(--brand-soft),var(--brand-soft)),var(--surface)}
+.th-sort,.row-pick{font:inherit;color:inherit;background:none;border:0;padding:0;min-height:var(--tap);cursor:pointer;text-align:left}
+.row-pick{font-weight:600}
 .rank{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;font-size:.75rem;font-weight:700;background:var(--glass-2)}
 .rank.g1{background:var(--gold);color:#fff}
 #rankArea td .pill{white-space:normal;line-height:1.3}

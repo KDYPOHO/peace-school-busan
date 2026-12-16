@@ -74,16 +74,31 @@ function toast(m, ms = 2600) {
   h.innerHTML = `<div class="toast" role="status">${esc(m)}</div>`;
   clearTimeout(toast.t); toast.t = setTimeout(() => (h.innerHTML = ""), ms);
 }
-function sheet(html, onClose) {
-  $("#sheetHost").innerHTML = `<div class="sheet-bg" id="sbg"><div class="sheet" role="dialog" aria-modal="true">${html}<button class="btn ghost block" style="margin-top:14px" id="sclose">닫기</button></div></div>`;
+// detail: 이 창이 무엇을 보여 주는지({ kind, id }). 강의·공지·참가자 상세와 알림함처럼 화면 단계가 바뀌면 이어서 보여 줄 창에만 준다.
+// cls: 창에 더할 모양 이름 (넓은 알림함의 "wide")
+function sheet(html, onClose, detail, cls) {
+  noteDetail(detail || null);
+  $("#sheetHost").innerHTML = `<div class="sheet-bg" id="sbg"><div class="sheet${cls ? " " + cls : ""}" role="dialog" aria-modal="true">${html}<button class="btn ghost block" style="margin-top:14px" id="sclose">닫기</button></div></div>`;
   const close = () => { closeSheet(); onClose && onClose(); };
   $("#sclose").onclick = close;
   $("#sbg").onclick = e => { if (e.target.id === "sbg") close(); };
   const first = $("#sheetHost .sheet input, #sheetHost .sheet textarea, #sheetHost .sheet button");
   first && first.focus({ preventScroll: true });
 }
-function closeSheet() { $("#sheetHost").innerHTML = ""; }
-document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#sbg")) closeSheet(); });
+function closeSheet() {
+  $("#sheetHost").innerHTML = "";
+  noteDetail(null);
+  // 창이 열려 있는 동안 미뤄 둔 화면 단계 전환을 마저 한다
+  if (layoutPending) { layoutPending = false; setTimeout(() => { if ($("#sbg")) layoutPending = true; else relayout(); }, 0); }
+}
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if ($("#sbg")) return closeSheet();
+  // 상세 칸에서 Esc: 목록의 고른 항목으로 돌아간다
+  const pane = $("#detailPane"), row = pane && pane.contains(document.activeElement) ? $('.split [aria-current="true"]') : null;
+  const target = row && (row.tagName === "BUTTON" ? row : row.querySelector("button"));
+  if (target) target.focus();
+});
 
 // 같은 화면 안에서 "확인" 단계 (브라우저 confirm 대신)
 function confirmSheet(title, body, okLabel, danger) {
@@ -149,8 +164,11 @@ const S = {
   myAtt: [], notices: [], deepApp: null, myQs: [], reads: new Set(), inboxError: false, links: {}, mySurveys: [], myCert: null, surveys: [], certs: [], purgeLog: [], assign: {}, myAssign: null, rollcall: [], myRoll: [], invites: [],
   users: [], pendingApprovals: [], allAtt: [], deepApps: [], questions: [], scores: [], staffList: [],
   myQuestionsError: false, staffQuestionsError: false, helpDraft: "", helpSending: false, answerDrafts: {}, answerErrors: {}, answerSending: new Set(), helpFilter: "open", helpLimit: 25,
-  judge: { round: "예선", team: 0 }, scanLecture: null, chat: [], authMode: "login", onboardStep: 0, draft: {}
+  judge: { round: "예선", team: 0 }, scanLecture: null, chat: [], authMode: "login", onboardStep: 0, draft: {},
+  // 목록·상세 2분할: 고른 항목(sel), 사용자가 직접 골랐는지(picked), 좁은 화면에서 창으로 보고 있는 상세(detail)
+  sel: freshSel(), picked: {}, detail: null, inboxSel: null, inboxSeen: new Set(), peopleSort: null
 };
+function freshSel() { return { lec: null, notice: null, user: null, q: null, cert: null }; }
 let unsubs = [], staffUnsubs = [];
 const myAttended = () => countedLectures(S.myAtt.map(a => a.lecture));
 const attOf = uid => countedLectures(S.allAtt.filter(a => a.uid === uid).map(a => a.lecture));
@@ -210,7 +228,12 @@ function setRole(r) {
   if (r === "a") startStaffData();
   render(r === "a" ? "fwd" : "back");
 }
+// 그리는 동안(drawing) 화면 단계가 바뀐 것을 알게 되어도 다시 그리기를 겹쳐 시작하지 않는다
 function render(anim) {
+  drawing++;
+  try { screenSize(); return draw(anim); } finally { drawing--; }
+}
+function draw(anim) {
   if (!S.user) return renderAuth();
   if (!S.console && !isApprovedProfile(S.profile)) return S.profile ? renderApprovalPending() : renderOnboard();
   if (!$("#view")) shell();
@@ -225,6 +248,8 @@ function render(anim) {
   const v = $("#view");
   v.dataset.view = cur;
   v.dataset.sub = vk;
+  v.dataset.layout = layoutOf();
+  v.onscroll = null;
   if (S.role === "p") updateInquiryBadge();
   if (S.role === "p" && !S.profile) v.innerHTML = onboardCard();
   else v.innerHTML = VIEWS[cur]();
@@ -241,6 +266,8 @@ function render(anim) {
   bindCommon(v);
   if (anim && cur !== "scan") animateIn(v);
   updateBell();
+  fitPanes();
+  syncHash();
   pending = false;
 }
 // 데이터가 바뀌면 다시 그림. 입력 중이면 입력이 끝난 뒤에.
@@ -255,7 +282,38 @@ function refresh() {
   if (a && $("#view").contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { pending = true; return; }
   if ($("#sbg")) { pending = true; return; }
   if (PARTIAL[viewKey()] && S.role === "a") { PARTIAL[viewKey()](); updateBell(); return; }
-  const top = $("#view").scrollTop; render(); $("#view").scrollTop = top;
+  redraw();
+}
+// 지금 화면을 다시 그리되 보던 자리와 누르고 있던 곳(초점)은 그대로 둔다.
+// (알림을 눌러 간 문의 답변처럼 초점을 옮겨 둔 곳이, 읽음 처리로 화면이 다시 그려져도 남는다)
+// focus: 다시 그린 뒤 초점을 둘 곳(선택자). 주면 상세 칸은 맨 위부터 보여 준다(새 항목을 골랐을 때).
+function redraw(focus) {
+  const v = $("#view");
+  if (!v) return render();
+  const top = v.scrollTop, pane = $(".pane-scroll"), paneTop = pane ? pane.scrollTop : 0;
+  const key = focus || focusKey(document.activeElement);
+  render();
+  const now = $("#view");
+  if (!now) return;
+  now.scrollTop = top;
+  const pane2 = $(".pane-scroll");
+  if (pane2 && !focus) pane2.scrollTop = paneTop;
+  if (key) { const el = pick1(key); if (el && el !== document.activeElement) el.focus({ preventScroll: true }); }
+}
+// 화면 안에서 초점이 있던 곳을 다시 찾을 수 있는 선택자 (id, 없으면 첫 data-* 속성)
+function focusKey(el) {
+  const v = $("#view");
+  if (!el || !v || el === v || !v.contains(el)) return "";
+  if (el.id) return "#" + CSS.escape(el.id);
+  for (let i = 0; i < el.attributes.length; i++) {
+    const a = el.attributes[i];
+    if (a.name.startsWith("data-") && !a.name.startsWith("data-gap")) return `${el.tagName.toLowerCase()}[${a.name}="${a.value.replace(/["\\]/g, "\\$&")}"]`;
+  }
+  return "";
+}
+// 선택자에 맞는 것이 화면에 하나뿐일 때만 돌려준다
+function pick1(selector) {
+  try { const found = $("#view").querySelectorAll(selector); return found.length === 1 ? found[0] : null; } catch (e) { return null; }
 }
 document.addEventListener("focusout", () => setTimeout(() => { if (pending) refresh(); }, 200));
 function go(t) {
@@ -272,7 +330,7 @@ document.addEventListener("click", e => {
 // 메뉴의 현재 위치 표시: 하단 메뉴에서는 단추 아래 가로 줄, 왼쪽 메뉴(중간·넓은 화면)에서는 단추 옆 세로 줄
 function placeInd() {
   const ind = $("nav.tabs .ind"), a = $('nav.tabs [aria-current="page"]'); if (!ind || !a) return;
-  const side = screenSize() !== "compact", len = 28;
+  const side = wide(), len = 28;
   const at = side ? a.offsetTop + a.offsetHeight / 2 - len / 2 : a.offsetLeft + a.offsetWidth / 2 - len / 2;
   const [pos, size, pos2, size2] = side ? ["top", "height", "left", "width"] : ["left", "width", "top", "height"];
   ind.style[pos2] = ""; ind.style[size2] = "";
@@ -280,8 +338,198 @@ function placeInd() {
   ind.style[pos] = at + "px"; ind.style[size] = len + "px"; lastInd = at;
 }
 // 화면 단계(좁은·중간·넓은 화면)는 <body data-size>에 적히고, 회전·창 크기 변경으로 단계가 바뀌면 다시 맞춘다
-const screenSize = watchSize(() => { refreshCompat(); lastInd = null; placeInd(); });
-window.addEventListener("resize", () => { lastInd = null; placeInd(); });
+let tier = "compact", drawing = 0, layoutPending = false;
+const screenSize = watchSize(next => { tier = next; refreshCompat(); lastInd = null; if (!drawing) relayout(); });
+tier = screenSize();
+window.addEventListener("resize", () => { screenSize(); lastInd = null; placeInd(); fitPanes(); });
+// 좁은 화면(휴대폰)은 1.9.0과 같은 화면을 그리고, 중간·넓은 화면에서만 목록과 상세를 나란히 그린다
+const wide = () => tier !== "compact";
+const xwide = () => tier === "expanded";
+
+/* ───────── 화면 단계 전환 (회전·창 크기 변경) ───────── */
+// 화면 단계에 따라 그리는 내용이 달라지는 화면과 그 갈래. 여기에 없는 화면은 화면 규칙(css/layout.css)만으로 자리가 바뀐다.
+const LAYOUTS = {
+  home: () => (xwide() ? "x" : ""),     // 넓은 화면: 새 소식을 오른쪽 세로 칸에 5건까지
+  sched: () => (wide() ? "w" : ""),     // 강의 목록 | 강의 안내
+  ai: () => (wide() ? "w" : ""),        // 공지 목록 | 공지 내용
+  me: () => (xwide() ? "x" : ""),       // 넓은 화면: 왼쪽에 묶음 메뉴
+  people: () => tier,                   // 카드 목록 → 목록 | 상세 → 표 | 상세
+  noti: () => (wide() ? "w" : ""),      // 문의 목록 | 문의 내용·답변
+  judge: () => tier,                    // 팀 고르기 → 팀 목록 | 채점표 → 팀 목록 | 채점표 | 순위
+  staffs: () => tier                    // 수료증 발급 대장: 요약 → 표 → 표 | 미리보기
+};
+const layoutOf = () => (S.role === "p" && !S.profile ? "" : LAYOUTS[viewKey()] ? LAYOUTS[viewKey()]() : "");
+const authLayout = () => (xwide() ? "x" : "");
+const peopleSub = () => S.peopleSub || (S.pendingApprovals.length ? "approvals" : "list");
+// 지금 화면이 나란히 보여 주는 상세의 종류
+function splitKind() {
+  if (S.role === "p") return !S.profile ? "" : S.tab.p === "sched" && (S.schedSub || "basic") === "basic" ? "lec" : S.tab.p === "ai" ? "notice" : "";
+  const k = viewKey();
+  return k === "people" && peopleSub() === "list" ? "user" : k === "noti" ? "q" : k === "staffs" ? "cert" : "";
+}
+// 상세 칸(--pane-h)과 머리글 고정 표(--table-h)의 높이를 본문 높이에 맞춘다.
+// 처음 자리에서 화면 아래로 넘치지 않게 하고, 화면이 낮아 그럴 수 없으면 PANE_MIN까지만 줄인다(그때는 본문을 밀어서 본다).
+const PANE_MIN = 360;
+function fitPanes() {
+  const v = $("#view");
+  if (!v || v.tagName !== "MAIN") return;
+  const style = getComputedStyle(v), padTop = parseFloat(style.paddingTop) || 0, padBottom = parseFloat(style.paddingBottom) || 0;
+  const frame = v.getBoundingClientRect(), room = v.clientHeight - padTop - padBottom;
+  const fit = (name, el, stuck) => {
+    if (!el) return;
+    const card = el.closest(".split > *, #view > *") || el, box = el.getBoundingClientRect(), outer = card.getBoundingClientRect();
+    // 처음 자리(본문을 밀지 않았을 때)에서 이 칸 아래에 남는 높이
+    const rest = v.clientHeight - (box.top - frame.top + v.scrollTop) - (outer.bottom - box.bottom) - padBottom;
+    // 가장 클 때: 밀어 올려 화면 위에 붙은 상세 칸(stuck)은 카드의 안쪽 여백만큼 덜 쓴다
+    const most = stuck ? room - (outer.height - box.height) : room;
+    v.style.setProperty(name, Math.round(Math.max(Math.min(most, PANE_MIN), rest)) + "px");
+  };
+  fit("--pane-h", $("#detailPane"), true);
+  fit("--table-h", v.querySelector(".sticky-table"), false);
+}
+// 창(sheet)이 보여 주는 상세를 적어 둔다. 창을 닫으면 '직접 고른 항목' 표시를 지운다.
+function noteDetail(detail) {
+  const prev = S.detail;
+  if (prev && prev.id != null && !(detail && detail.kind === prev.kind && detail.id === prev.id)) S.picked[prev.kind] = false;
+  S.detail = detail;
+  if (detail && detail.id != null) { S.sel[detail.kind] = detail.id; S.picked[detail.kind] = true; }
+  if (prev || detail) syncHash();
+}
+// 넓은 화면의 상세 칸에서 항목을 고른다
+function pickDetail(kind, id) { S.sel[kind] = id; S.picked[kind] = true; }
+// 직접 고른 항목의 번호. 고르지 않았거나 목록에서 사라진 항목(답변이 끝난 문의, 지운 공지 등)이면 null
+const PICKABLE = {
+  lec: id => S.lectures.some(l => l.n === id),
+  notice: id => visibleNotices().some(n => n.id === id),
+  user: id => S.users.some(u => u.uid === id),
+  q: id => helpQuestions().some(q => q.id === id)
+};
+const chosen = kind => (S.picked[kind] && S.sel[kind] != null && PICKABLE[kind] && PICKABLE[kind](S.sel[kind]) ? S.sel[kind] : null);
+// 소통 화면에서 지금 보는 갈래(답변 대기 / 답변 완료)의 문의
+const helpQuestions = () => S.questions.filter(q => (S.helpFilter === "open") === !q.answer);
+function focusPane() { const p = $("#detailPane"); if (p) p.focus({ preventScroll: true }); }
+// 좁은 화면: 고른 항목을 창으로 연다
+function openDetail(kind, id) {
+  if (kind === "lec") lectureSheet(id);
+  else if (kind === "user") userSheet(id);
+  else if (kind === "notice") { const n = visibleNotices().find(x => x.id === id); if (n) noticeSheet(noticeItem(n)); }
+  else if (kind === "q") { const form = $$("[data-ans]").find(f => f.dataset.ans === id) || document.getElementById("q-" + id); form && form.scrollIntoView({ block: "center" }); }
+}
+function relayout() {
+  if (!S.user) {
+    // 로그인 화면: 넓은 화면에서만 왼쪽에 과정 소개를 둔다
+    const box = $(".auth[data-layout]");
+    if (box && $("#authForm") && box.dataset.layout !== authLayout()) keepState(renderAuth);
+    return;
+  }
+  const v = $("#view");
+  if (!v || !$("#tabs")) return;   // 신청서·승인 대기 화면은 화면 규칙만으로 바뀐다
+  const d = S.detail;
+  if (d && d.kind === "inbox") {
+    // 알림함 창: 새 단계의 모양으로 다시 연다. 넓은 화면에서 읽던 공지는 좁은 화면에서 공지 창으로 잇는다.
+    const item = !wide() && S.inboxSel ? inboxItems().find(i => i.key === S.inboxSel) : null;
+    if (!wide()) S.inboxSel = null;
+    if (item) noticeSheet(item); else openNotices();
+  } else if (d && d.id != null && wide() && splitKind() === d.kind) {
+    // 창으로 보던 상세는 오른쪽 상세 칸으로 잇는다
+    S.detail = null; $("#sheetHost").innerHTML = "";
+    pickDetail(d.kind, d.id);
+  }
+  if (v.dataset.layout === layoutOf()) { placeInd(); fitPanes(); return; }
+  if ($("#sbg")) { layoutPending = true; placeInd(); return; }
+  // 답변을 쓰던 문의는 넓은 화면의 상세 칸에서 이어서 쓴다
+  const writing = document.activeElement && document.activeElement.closest ? document.activeElement.closest("form[data-ans]") : null;
+  if (writing && v.contains(writing)) pickDetail("q", writing.dataset.ans);
+  keepState(() => render());
+  // 넓은 화면의 상세 칸에서 보던 항목은 좁은 화면에서 창으로 이어서 보여 준다
+  if (!wide() && !$("#sbg")) { const k = splitKind(), id = k ? chosen(k) : null; if (id != null) openDetail(k, id); }
+}
+// 화면을 다시 그리는 동안 쓰던 값·열어 둔 접는 글·보던 자리·초점을 지킨다
+function fieldKey(el) {
+  if (el.id) return "#" + el.id;
+  const form = el.closest("form"), d = el.dataset;
+  if (form && form.dataset.ans) return "ans:" + form.dataset.ans;
+  if (form && form.dataset.linkform) return `link:${form.dataset.linkform}:${el.name}`;
+  if (d.ci != null) return "ci:" + d.ci;
+  if (d.asRoom) return "room:" + d.asRoom;
+  if (d.asTeam) return "team:" + d.asTeam;
+  if (d.staffRole) return "role:" + d.staffRole;
+  if (el.classList.contains("ap-pick")) return "pick:" + el.value;
+  return "";
+}
+function keepState(drawAgain) {
+  const root = $("#root"), active = document.activeElement;
+  const fields = [...root.querySelectorAll("input,textarea,select")].map(el => ({ key: fieldKey(el), value: el.value, checked: el.checked, box: el.type === "checkbox" || el.type === "radio" })).filter(f => f.key);
+  const opened = [...root.querySelectorAll("details")].map(el => el.open);
+  const view = $("#view"), top = view ? view.scrollTop : 0;
+  const inRoot = active && root.contains(active);
+  const focusField = inRoot && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) ? fieldKey(active) : "";
+  const focusOther = inRoot && !focusField ? focusKey(active) : "";
+  let range = null;
+  try { if (focusField && active.selectionStart != null) range = [active.selectionStart, active.selectionEnd]; } catch (e) { /* 선택 범위가 없는 입력 칸 */ }
+  drawAgain();
+  const byKey = new Map([...root.querySelectorAll("input,textarea,select")].map(el => [fieldKey(el), el]));
+  for (const f of fields) {
+    const el = byKey.get(f.key);
+    if (!el) continue;
+    if (f.box) { if (el.checked !== f.checked) { el.checked = f.checked; el.dispatchEvent(new Event("change", { bubbles: true })); } continue; }
+    if (el.value === f.value) continue;
+    el.value = f.value;
+    // 값에 따라 화면 글자가 바뀌는 칸(채점 막대, 초안)은 입력한 것처럼 알린다. 고르는 칸(select)은 조용히 되돌린다.
+    if (el.tagName !== "SELECT") el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  const details = [...root.querySelectorAll("details")];
+  if (details.length === opened.length) details.forEach((el, i) => { el.open = opened[i]; });
+  const view2 = $("#view");
+  if (view2) view2.scrollTop = top;
+  const target = focusField ? byKey.get(focusField) : focusOther ? pick1(focusOther) : null;
+  if (target) {
+    target.focus({ preventScroll: true });
+    try { if (range) target.setSelectionRange(range[0], range[1]); } catch (e) { /* 선택 범위가 없는 입력 칸 */ }
+    const b = target.getBoundingClientRect();
+    if (b.top < 0 || b.bottom > window.innerHeight) target.scrollIntoView({ block: "center" });
+  }
+}
+
+/* ───────── 주소(#화면:구분/항목): 새로 고치거나 다시 열어도 보던 자리로 돌아온다 ───────── */
+// 주소에는 화면 이름과 항목 번호(강의 번호, 공지·문의·계정의 내부 번호)만 적는다. 이름·수강번호 같은 개인정보는 적지 않는다.
+let lastHash = null;
+function hashNow() {
+  if (!S.user || !$("#tabs") || (S.role === "p" && !S.profile)) return "";
+  const tab = S.tab[S.role], k = splitKind();
+  const sub = tab === "course" ? (S.courseSub || "lec") : tab === "sched" ? (S.schedSub === "deep" ? "deep" : "") : tab === "people" ? (S.peopleSub || "") : "";
+  const id = k ? chosen(k) : null, item = id != null ? String(id) : "";
+  return tab + (sub ? ":" + sub : "") + (item ? "/" + encodeURIComponent(item) : "");
+}
+function writeHash(next) {
+  if (next === lastHash) return;
+  lastHash = next;
+  try { history.replaceState(history.state, "", location.pathname + location.search + (next ? "#" + next : "")); } catch (e) { /* 주소를 바꿀 수 없는 환경에서는 건너뛴다 */ }
+}
+// 뒤로 가기 기록은 늘리지 않는다(휴대폰의 뒤로 가기는 1.9.0과 같게 동작)
+function syncHash() { writeHash(hashNow()); }
+// 주소에 적힌 자리로 상태를 맞춘다. 지금 역할의 메뉴에 없는 화면이면 아무것도 하지 않는다.
+function applyHash() {
+  let m = null;
+  try { m = /^([a-z]+)(?::([a-z]+))?(?:\/(.{1,160}))?$/.exec(decodeURIComponent(location.hash.slice(1))); } catch (e) { /* 깨진 주소 */ }
+  if (!m || !tabList().some(([k]) => k === m[1])) return false;
+  const [, tab, sub, item] = m;
+  S.tab[S.role] = tab;
+  if (tab === "course" && COURSE_SUBS().some(([k]) => k === sub)) S.courseSub = sub;
+  if (tab === "sched") S.schedSub = sub === "deep" ? "deep" : "basic";
+  if (tab === "people" && (sub === "approvals" || sub === "list")) S.peopleSub = sub;
+  const k = splitKind();
+  // 항목은 넓은 화면의 상세 칸에만 되살린다 (좁은 화면에서 창을 저절로 띄우지 않는다)
+  if (item && k && wide()) pickDetail(k, k === "lec" ? Number(item) : item);
+  return true;
+}
+window.addEventListener("hashchange", () => {
+  if (!S.user || !$("#tabs")) return;
+  let now = ""; try { now = decodeURIComponent(location.hash.slice(1)); } catch (e) { /* 깨진 주소 */ }
+  if (now === hashNow()) return;
+  if (S.tab[S.role] === "scan") stopScanner();
+  if (applyHash()) render(); else { lastHash = null; syncHash(); }
+});
 function animateIn(root) {
   root.querySelectorAll(".bar i").forEach(i => { const w = i.style.width; i.style.transition = "none"; i.style.width = "0%"; void i.offsetWidth; i.style.transition = ""; requestAnimationFrame(() => (i.style.width = w)); });
   root.querySelectorAll(".ring").forEach(r => { const p = r.dataset.p; if (RM) { r.style.setProperty("--p", p); return; } r.style.setProperty("--p", 0); requestAnimationFrame(() => requestAnimationFrame(() => r.style.setProperty("--p", p))); });
@@ -345,10 +593,19 @@ async function readInboxItem(item) {
     if (S.user?.uid === uid) toast("읽음 상태를 저장하지 못했어요. 연결 후 다시 열어 주세요.");
   }
 }
+// 공지 내용 (창과 상세 칸이 같이 쓴다)
+const noticeBody = item => `<h2><span data-noi18n>${esc(item.title)}</span></h2><p class="small muted">${fmtTime(item.at)}</p><p class="inquiry-text" data-noi18n>${esc(item.body)}</p>`;
+function noticeSheet(item) { sheet(noticeBody(item), null, { kind: "notice", id: item.id }); }
+// 알림을 눌러 연다. 좁은 화면에서는 상세 창, 중간·넓은 화면의 참가자 화면에서는 소식 탭의 오른쪽 상세 칸.
 function openInboxItem(item) {
   closeSheet();
   if (item.type === "공지") {
-    sheet(`<h2><span data-noi18n>${esc(item.title)}</span></h2><p class="small muted">${fmtTime(item.at)}</p><p class="inquiry-text" data-noi18n>${esc(item.body)}</p>`);
+    if (wide() && S.role === "p" && S.profile) {
+      pickDetail("notice", item.id);
+      // 목록에 아직 펼쳐지지 않은 공지라면 그 공지까지 펼친다
+      S.newsLimit = Math.max(S.newsLimit || 5, visibleNotices().findIndex(n => n.id === item.id) + 1);
+      if (S.tab.p === "ai") redraw("#detailPane"); else { go("ai"); focusPane(); }
+    } else noticeSheet(item);
   } else if (item.type === "출석") {
     if (S.role !== "p") setRole("p");
     go("att");
@@ -364,18 +621,41 @@ function openInboxItem(item) {
   }
   void readInboxItem(item);
 }
+// 알림함. 중간·넓은 화면에서는 왼쪽 목록 | 오른쪽 내용으로 나눠, 공지는 창을 닫지 않고 오른쪽에서 읽는다.
 function openNotices() {
   const items = inboxItems();
   const f = S.inboxF || "all";
   const shownItems = items.filter(item => f === "all" || item.type === f);
-  sheet(`<h2>알림함</h2>
+  const two = wide();
+  const cur = two ? shownItems.find(item => item.key === S.inboxSel && item.type === "공지") : null;
+  if (!cur) S.inboxSel = null;
+  const head = `<h2>알림함</h2>
     <div class="chips scroll" style="margin:6px 0 10px">${[["all", "전체"], ["공지", "공지"], ["문의 답변", "답변"], ["출석", "출석"]].map(([k, l]) => `<button class="chip" type="button" data-inbox-f="${k}" aria-pressed="${f === k}">${l}</button>`).join("")}</div>
-    ${(S.noticesError || S.inboxError || S.myQuestionsError) ? '<p class="small muted">일부 알림을 불러오지 못했어요.</p><button class="btn ghost mini" id="inboxRetry">다시 시도</button>' : ""}
-    ${shownItems.length ? `<div class="list">${shownItems.map((item, i) => `<button type="button" class="inbox-item" data-inbox-index="${i}"><span class="small muted">${item.type} · ${fmtTime(item.at)}${S.reads.has(item.key) ? "" : " · 읽지 않음"}</span><strong><span data-noi18n>${esc(item.title)}</span></strong></button>`).join("")}</div>` : empty("inbox", "받은 알림이 없어요", "")}`);
-  $$("#sbg [data-inbox-index]").forEach(button => { button.onclick = () => openInboxItem(shownItems[Number(button.dataset.inboxIndex)]); });
-  $$("#sbg [data-inbox-f]").forEach(button => { button.onclick = () => { S.inboxF = button.dataset.inboxF; openNotices(); }; });
+    ${(S.noticesError || S.inboxError || S.myQuestionsError) ? '<p class="small muted">일부 알림을 불러오지 못했어요.</p><button class="btn ghost mini" id="inboxRetry">다시 시도</button>' : ""}`;
+  const list = shownItems.length ? `<div class="list">${shownItems.map((item, i) => `<button type="button" class="inbox-item" data-inbox-index="${i}"${cur && cur.key === item.key ? ' aria-current="true"' : ""}><span class="small muted">${item.type} · ${fmtTime(item.at)}${S.reads.has(item.key) || S.inboxSeen.has(item.key) ? "" : " · 읽지 않음"}</span><strong><span data-noi18n>${esc(item.title)}</span></strong></button>`).join("")}</div>` : empty("inbox", "받은 알림이 없어요", "");
+  if (two) sheet(`${head}<div class="inbox-split"><div class="inbox-list">${list}</div><div class="inbox-pane" id="inboxPane" tabindex="-1" aria-label="알림 내용">${cur ? noticeBody(cur) : empty("inbox", "알림을 골라 주세요", "공지를 누르면 여기에서 내용을 볼 수 있어요.")}</div></div>`, null, { kind: "inbox" }, "wide");
+  else sheet(`${head}
+    ${list}`, null, { kind: "inbox" });
+  $$("#sbg [data-inbox-index]").forEach(button => {
+    button.onclick = () => {
+      const item = shownItems[Number(button.dataset.inboxIndex)];
+      if (!two || item.type !== "공지") return openInboxItemFromBell(item);
+      S.inboxSel = item.key; S.inboxSeen.add(item.key);
+      void readInboxItem(item);
+      openNotices();
+      $("#inboxPane").focus({ preventScroll: true });
+    };
+  });
+  $$("#sbg [data-inbox-f]").forEach(button => { button.onclick = () => { S.inboxF = button.dataset.inboxF; openNotices(); const again = $$("#sbg [data-inbox-f]").find(b => b.dataset.inboxF === S.inboxF); again && again.focus({ preventScroll: true }); }; });
   const retry = $("#inboxRetry");
   if (retry) retry.onclick = () => location.reload();
+}
+// 좁은 화면의 알림함에서 고른 알림: 공지는 창으로(운영진 화면에서도 화면을 바꾸지 않는다), 그 밖에는 해당 화면으로
+function openInboxItemFromBell(item) {
+  if (item.type !== "공지") return openInboxItem(item);
+  closeSheet();
+  noticeSheet(item);
+  void readInboxItem(item);
 }
 
 /* ───────── 로그인 ───────── */
@@ -621,19 +901,47 @@ function inquiryReply(q) {
   return `<div class="ai-box inquiry-reply"><b>운영진 답변</b><div class="inquiry-text" data-noi18n>${esc(q.answer)}</div>${q.answeredAt ? `<div class="small muted">${fmtTime(q.answeredAt)}</div>` : ""}</div>`;
 }
 
-// 강의 상세: 진행 순서·장소·준비물·내 출석 (아래에서 올라오는 창)
+// 강의 상세: 진행 순서·장소·준비물·내 출석. 좁은 화면에서는 아래에서 올라오는 창, 중간·넓은 화면의 과정 탭에서는 오른쪽 상세 칸.
+function lectureParts(l) {
+  const att = myAttended(), st = lectureState(l), a = att.includes(l.n);
+  return {
+    head: `<div class="eyebrow">기본과정 ${l.n}강${l.tag ? " · " + esc(l.tag) : ""}</div><h2>${esc(l.title)}</h2>
+    <p class="small muted" style="margin:0">${fmtDate(l.date)} ${l.start}~${l.end}${localTimeNote(l)}</p>
+    <div style="margin-top:8px">${a ? `<span class="pill p-ok">${ic("check")}출석</span>` : st === "past" ? '<span class="pill p-bad">결석</span>' : st === "today" ? '<span class="pill p-warn">오늘</span>' : '<span class="pill p-mute">예정</span>'}</div>`,
+    flow: `<h3 style="margin:16px 0 4px">진행 순서(안)</h3>
+    <ol class="timeline">${LECTURE_FLOW.map(([t, w]) => `<li><b>${esc(t)}</b>${esc(w)}</li>`).join("")}</ol>`,
+    facts: `<dl class="facts"><dt>장소</dt><dd>${esc(VENUE)}</dd><dt>강사</dt><dd>${esc(LECTURER_NOTE)}</dd><dt>준비물</dt><dd>${esc(LECTURE_BRING)}</dd><dt>자료</dt><dd>${linkHtml(l.n) || (st === "past" ? "강의 자료와 다시보기는 공지로 안내해요. 다시보기는 출석으로 인정되지 않아요." : "강의가 끝나면 자료와 다시보기를 공지로 안내해요.")}</dd></dl>`,
+    survey: a && !S.mySurveys.includes(l.n) ? '<button class="btn block" type="button" id="surveyBtn" style="margin-top:14px">만족도 조사 참여 (1분)</button>' : a ? '<p class="small muted" style="margin:14px 0 0">만족도 조사에 응답해 주셔서 고마워요.</p>' : ""
+  };
+}
 function lectureSheet(n) {
   const l = S.lectures.find(x => x.n === n); if (!l) return;
-  const att = myAttended(), st = lectureState(l), a = att.includes(l.n);
-  sheet(`<div class="eyebrow">기본과정 ${l.n}강${l.tag ? " · " + esc(l.tag) : ""}</div><h2>${esc(l.title)}</h2>
-    <p class="small muted" style="margin:0">${fmtDate(l.date)} ${l.start}~${l.end}${localTimeNote(l)}</p>
-    <div style="margin-top:8px">${a ? `<span class="pill p-ok">${ic("check")}출석</span>` : st === "past" ? '<span class="pill p-bad">결석</span>' : st === "today" ? '<span class="pill p-warn">오늘</span>' : '<span class="pill p-mute">예정</span>'}</div>
-    <h3 style="margin:16px 0 4px">진행 순서(안)</h3>
-    <ol class="timeline">${LECTURE_FLOW.map(([t, w]) => `<li><b>${esc(t)}</b>${esc(w)}</li>`).join("")}</ol>
-    <dl class="facts"><dt>장소</dt><dd>${esc(VENUE)}</dd><dt>강사</dt><dd>${esc(LECTURER_NOTE)}</dd><dt>준비물</dt><dd>${esc(LECTURE_BRING)}</dd><dt>자료</dt><dd>${linkHtml(l.n) || (st === "past" ? "강의 자료와 다시보기는 공지로 안내해요. 다시보기는 출석으로 인정되지 않아요." : "강의가 끝나면 자료와 다시보기를 공지로 안내해요.")}</dd></dl>
-    ${a && !S.mySurveys.includes(l.n) ? '<button class="btn block" type="button" id="surveyBtn" style="margin-top:14px">만족도 조사 참여 (1분)</button>' : a ? '<p class="small muted" style="margin:14px 0 0">만족도 조사에 응답해 주셔서 고마워요.</p>' : ""}`);
+  const p = lectureParts(l);
+  sheet(`${p.head}
+    ${p.flow}
+    ${p.facts}
+    ${p.survey}`, null, { kind: "lec", id: n });
   const sb = $("#surveyBtn"); if (sb) sb.onclick = () => { closeSheet(); surveySheet(l.n); };
 }
+// 넓은 화면의 상세 칸에 보여 줄 강의: 직접 고른 강의, 없으면 오늘·다음 강의
+const shownLecture = () => S.lectures.find(l => l.n === chosen("lec")) || todayLecture() || nextLecture() || S.lectures[0];
+function lecturePane(l) {
+  const p = lectureParts(l);
+  return `${p.head}<div class="detail-cols"><div>${p.flow}</div><div>${p.facts}${p.survey}</div></div>`;
+}
+// 강의 안내 열기: 중간·넓은 화면의 참가자 화면에서는 과정 탭의 상세 칸, 그 밖에는 창
+function openLecture(n) {
+  if (!wide() || S.role !== "p" || !S.profile) return lectureSheet(n);
+  pickDetail("lec", n);
+  if (S.tab.p === "sched" && (S.schedSub || "basic") === "basic") return redraw("#detailPane");
+  S.schedSub = "basic";
+  if (S.tab.p === "sched") render(); else go("sched");
+  focusPane();
+}
+// 목록·상세 2분할 틀. 왼쪽 목록 카드와 오른쪽 상세 칸을 나란히 둔다 (자리 배치는 css/layout.css)
+// 상세 칸은 길면 그 안에서 밀기 때문에, 안쪽 칸(#detailPane)이 초점을 받아 화살표 키로 밀 수 있게 한다
+const paneBox = (label, detail, cls = "") => `<section class="card pane-detail${cls}"><div class="pane-scroll" id="detailPane" tabindex="0" role="region" aria-label="${label}">${detail}</div></section>`;
+const split = (kind, listCard, label, detail, cls) => `<div class="split" data-split="${kind}">${listCard}${paneBox(label, detail, cls)}</div>`;
 // 강의 자료·다시보기 링크(운영진 등록). https 주소만, 새 창으로 열림
 function linkHtml(n) {
   const k = (S.links || {})[n]; if (!k || (!k.material && !k.replay)) return "";
@@ -657,6 +965,8 @@ function surveySheet(n) {
     catch (err) { btn.disabled = false; er.textContent = err.code === "permission-denied" ? "이미 응답했거나 출석 기록이 없어 보낼 수 없어요." : "보내지 못했어요. 연결을 확인해 주세요."; er.hidden = false; }
   };
 }
+// 목록에 보여 줄 글의 앞부분 (글자 단위로 자른다. 화면 규칙으로 자르면 글자 크기를 키웠을 때 잘려 보인다)
+const preview = (text, max = 60) => { const c = [...String(text || "").replace(/\s+/g, " ").trim()]; return c.length > max ? c.slice(0, max).join("") + "…" : c.join(""); };
 // 이름 일부 가림: 김하늘 → 김*늘, 김하 → 김*
 const maskName = n => { const c = [...String(n || "").trim()]; return c.length <= 1 ? c.join("") + "*" : c.length === 2 ? c[0] + "*" : c[0] + "*".repeat(c.length - 2) + c[c.length - 1]; };
 // 운영진: 강의별 온라인 확인 코드
@@ -736,18 +1046,20 @@ const VIEWS = {
   sched() {
     const att = myAttended();
     const sub = S.schedSub || "basic";
-    return `
-    <div class="subseg" role="group" aria-label="과정 구분">${[["basic", `기본과정 ${LECTURES.length}강`], ["deep", "심화과정"]].map(([k, l]) => `<button type="button" data-ssub="${k}" aria-pressed="${sub === k}">${l}</button>`).join("")}</div>
-    ${sub === "basic" ? `<section class="card">
+    const two = wide() && sub === "basic", cur = two ? shownLecture() : null;
+    const basic = `<section class="card${two ? " pane-list" : ""}">
       ${cardH(`기본과정 ${LECTURES.length}강`, '<span class="small muted">한국 시간 기준</span>')}
       <p class="lead">${esc(VENUE)} · 강의를 누르면 진행 순서와 준비물을 볼 수 있어요.</p>
       <div class="list">${S.lectures.map(l => {
         const st = lectureState(l), a = att.includes(l.n);
         const pill = a ? `<span class="pill p-ok">${ic("check")}출석</span>` : st === "past" ? '<span class="pill p-bad">결석</span>' : st === "today" ? '<span class="pill p-warn">오늘</span>' : '<span class="pill p-mute">예정</span>';
-        return `<button type="button" class="li" data-lec="${l.n}"><div class="dot ${a ? "done" : st === "today" ? "now" : ""}">${l.n}강</div><div class="body"><div class="k">${esc(l.title)}</div><div class="small muted">${fmtDate(l.date)} ${l.start}~${l.end}${localTimeNote(l)}${l.tag ? " · " + l.tag : ""}</div><div style="margin-top:6px">${pill}</div></div>${chev()}</button>`;
+        return `<button type="button" class="li" data-lec="${l.n}"${cur && cur.n === l.n ? ' aria-current="true"' : ""}><div class="dot ${a ? "done" : st === "today" ? "now" : ""}">${l.n}강</div><div class="body"><div class="k">${esc(l.title)}</div><div class="small muted">${fmtDate(l.date)} ${l.start}~${l.end}${localTimeNote(l)}${l.tag ? " · " + l.tag : ""}</div><div style="margin-top:6px">${pill}</div></div>${chev()}</button>`;
       }).join("")}</div>
       <p class="small muted" style="margin:12px 0 0">결석한 강의는 다시보기로 복습할 수 있지만 출석으로 인정되지는 않아요.</p>
-    </section>` : `<section class="card">
+    </section>`;
+    return `
+    <div class="subseg" role="group" aria-label="과정 구분">${[["basic", `기본과정 ${LECTURES.length}강`], ["deep", "심화과정"]].map(([k, l]) => `<button type="button" data-ssub="${k}" aria-pressed="${sub === k}">${l}</button>`).join("")}</div>
+    ${sub === "basic" ? (two ? split("lec", basic, "강의 안내", cur ? lecturePane(cur) : "") : basic) : `<section class="card">
       ${cardH(esc(DEEP.title), `<span class="pill p-gold">정원 ${DEEP.cap}명 · ${DEEP.teams}팀</span>`)}
       <p class="lead">${esc(DEEP.dates)}</p>
       <ol class="timeline">${DEEP.days.map(d => `<li><b>${esc(d.d)}</b><ul class="small muted" style="margin:4px 0 0;padding-left:1.1em">${d.items.map(i => `<li style="padding:0;list-style:disc">${esc(i)}</li>`).join("")}</ul></li>`).join("")}</ol>
@@ -784,13 +1096,15 @@ const VIEWS = {
   ai() {
     if (!S.chat.length) S.chat.push({ who: "ai", text: `안녕하세요, ${S.profile.name}님. 수료, 일정, 출석, 심화과정처럼 궁금한 것을 물어보세요. 공식 안내 범위 안에서 답하고, 답이 없으면 운영진에게 바로 전달해 드려요.` });
     const notices = visibleNotices().slice(0, S.newsLimit || 5);
-    return `
-    <section class="card news">
+    const two = wide(), cur = two ? visibleNotices().find(n => n.id === chosen("notice")) : null;
+    const news = `<section class="card news${two ? " pane-list" : ""}">
       ${cardH("공지", `<span class="small muted">${visibleNotices().length}건</span>`)}
       ${S.noticesError ? '<p class="err" role="status">공지를 불러오지 못했어요. 연결을 확인해 주세요.</p>' : ""}
-      ${notices.length ? `<div class="list">${notices.map(n => { const it = noticeItem(n); return `<button type="button" class="li" data-notice="${esc(n.id)}"><div class="dot">${ic("send", 16)}</div><div class="body"><div class="k small"><span data-noi18n>${esc(n.title)}</span>${S.reads.has(it.key) ? "" : '<span class="unread" aria-label="읽지 않음"></span>'}</div><div class="small muted">${fmtTime(n.at)}</div></div>${chev()}</button>`; }).join("")}</div>${visibleNotices().length > notices.length ? '<button class="btn ghost block" style="margin-top:10px" id="moreNews">공지 더 보기</button>' : ""}` : empty("send", "아직 공지가 없어요", "새 공지가 오면 종 모양에 점이 생겨요.")}
-    </section>
-    <section class="card">
+      ${notices.length ? `<div class="list">${notices.map(n => { const it = noticeItem(n); return `<button type="button" class="li" data-notice="${esc(n.id)}"${cur && cur.id === n.id ? ' aria-current="true"' : ""}><div class="dot">${ic("send", 16)}</div><div class="body"><div class="k small"><span data-noi18n>${esc(n.title)}</span>${S.reads.has(it.key) ? "" : '<span class="unread" aria-label="읽지 않음"></span>'}</div><div class="small muted">${fmtTime(n.at)}</div></div>${chev()}</button>`; }).join("")}</div>${visibleNotices().length > notices.length ? '<button class="btn ghost block" style="margin-top:10px" id="moreNews">공지 더 보기</button>' : ""}` : empty("send", "아직 공지가 없어요", "새 공지가 오면 종 모양에 점이 생겨요.")}
+    </section>`;
+    return `
+    ${two ? split("notice", news, "공지 내용", cur ? noticeBody(noticeItem(cur)) : empty("send", "공지를 골라 주세요", "왼쪽 목록에서 공지를 누르면 여기에 내용이 보여요.")) : news}
+    <section class="card helper-card">
       ${cardH("무엇이 궁금하세요?", '<span class="small muted">공식 안내 기반 · 무료</span>')}
       <div class="chips scroll" style="margin:0 0 10px">${FAQ_CHIPS.map(q => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
       <div class="chat" id="chat">${S.chat.map((m, k) => `<div class="msg ${m.who}" ${m.who === "me" ? "data-noi18n" : ""} ${k < S.chat.length - 1 ? 'style="animation:none"' : ""}>${esc(m.text)}${m.src ? `<small>근거: ${esc(m.src)}</small>` : ""}${m.ask ? `<div style="margin-top:8px"><button class="btn mini" data-askq="${k}">운영진에게 물어보기</button></div>` : ""}</div>`).join("")}</div>
@@ -973,20 +1287,19 @@ const VIEWS = {
   people() {
     const approvals = [...S.pendingApprovals].sort((a, b) => a.createdAt - b.createdAt);
     const q = (S.peopleQ || "").trim(), f = S.peopleF || "all";
-    const rows = S.users.map(u => ({ ...u, att: attOf(u.uid) })).map(u => ({ ...u, rem: remainingFor(u.att) }))
+    const rows = sortPeople(S.users.map(u => ({ ...u, att: attOf(u.uid) })).map(u => ({ ...u, rem: remainingFor(u.att) }))
       .filter(u => f === "all" || (f === "pass" && u.att.length >= PASS_COUNT) || (f === "risk" && u.att.length < PASS_COUNT && u.att.length + u.rem >= PASS_COUNT && u.att.length + u.rem - PASS_COUNT <= 0) || (f === "lost" && u.att.length + u.rem < PASS_COUNT) || (f === "online" && u.mode === "online") || (f === "verify" && isPendingMember(u)))
       .filter(u => !S.peopleC || orgKey(u) === S.peopleC)
       .filter(u => !q || [u.name, u.no, u.org, u.region, u.email, affiliationLabel(u)].some(x => String(x || "").toLowerCase().includes(q.toLowerCase())))
-      .sort((a, b) => String(a.name).localeCompare(String(b.name), "ko"));
-    const psub = S.peopleSub || (approvals.length ? "approvals" : "list");
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), "ko")));
+    const psub = peopleSub();
     const seg = `<div class="subseg" role="group" aria-label="참가자 구분">${[["approvals", "승인 대기", approvals.length + onsiteWaiting().length], ["list", "참가자 명단", 0]].map(([k, l, n]) => `<button type="button" data-psub="${k}" aria-pressed="${psub === k}">${l}${n ? `<span class="count">${n}</span>` : ""}</button>`).join("")}</div>`;
     if (psub === "list") return seg + peopleList(rows, q, f);
     return `${seg}
     <section class="card">
       <div class="row between"><h2 style="margin:0">가입 승인 대기</h2><span class="pill p-warn">${approvals.length}명</span></div>
       <p class="small muted" style="margin:6px 0 0">현장 ${onsiteSeated()} / ${ONSITE_CAP}명${onsiteWaiting().length ? ` · 현장 대기 ${onsiteWaiting().length}명` : ""}. 정원이 차면 현장 신청자는 대기자로 승인돼요.</p>
-      ${approvals.length ? `<label class="check" style="margin-top:8px"><input type="checkbox" id="apAll"> 전체 선택</label>` : ""}
-      <div class="list">${approvals.length ? approvals.map(u => `<article class="li"><label class="check" style="margin:0"><input type="checkbox" class="ap-pick" value="${esc(u.uid)}" aria-label="${esc(u.name)} 선택"></label><div class="body"><b><span data-noi18n>${esc(u.name)}</span></b>${u.approvalStatus === "hold" ? ' <span class="pill p-mute">보류</span>' : ""}<div class="small muted">${esc(u.email)} · ${esc(affiliationLabel(u))} · ${u.mode === "online" ? "온라인" : "현장"}</div><div class="small muted">${fmtTime(u.createdAt)}${u.approvalNote ? ` · <span data-noi18n>${esc(u.approvalNote)}</span>` : ""}</div></div><button class="btn mini" type="button" data-approve-profile="${esc(u.uid)}">승인</button></article>`).join("") : empty("check", "확인할 가입 신청이 없어요", "새 신청이 오면 여기에 쌓여요.")}</div>
+      ${approvalRows(approvals)}
       ${approvals.length ? `<div class="row wrap" style="gap:8px;margin-top:10px"><button class="btn mini" type="button" id="apOk" disabled>선택 승인</button><button class="btn ghost mini" type="button" id="apHold" disabled>선택 보류</button><button class="btn ghost mini" type="button" id="apNo" disabled>선택 반려</button></div>` : ""}
     </section>
     ${onsiteWaiting().length ? `<section class="card"><div class="row between"><h2 style="margin:0">현장 대기자</h2><span class="pill p-warn">${onsiteWaiting().length}명</span></div><p class="small muted" style="margin:6px 0 0">승인 순서대로 보여요. 현장 자리가 나면 '현장 확정'을 눌러 주세요.</p><div class="list small">${onsiteWaiting().map((u, i) => `<div class="li"><div class="dot">${i + 1}</div><div class="body"><div class="k"><span data-noi18n>${esc(u.name)}</span></div><div class="muted">${esc(u.no)}</div></div><button class="btn mini" type="button" data-seat="${esc(u.uid)}" ${onsiteSeated() >= ONSITE_CAP ? "disabled" : ""}>현장 확정</button><button class="btn ghost mini" type="button" data-to-online="${esc(u.uid)}">온라인 전환</button></div>`).join("")}</div></section>` : ""}
@@ -1021,17 +1334,25 @@ const VIEWS = {
     const open = S.questions.filter(q => !q.answer).sort((a, b) => a.at - b.at);
     const answered = S.questions.filter(q => q.answer).sort((a, b) => (b.answeredAt || b.at) - (a.answeredAt || a.at));
     const shown = S.helpFilter === "open" ? open : answered;
-    return `
-    <section class="card inquiry-card">
+    const two = wide(), page = shown.slice(0, S.helpLimit);
+    // 중간·넓은 화면: 왼쪽은 문의 목록, 오른쪽은 고른 문의의 내용과 답변 칸 (고르지 않았으면 맨 위 문의)
+    const cur = two ? shown.find(q => q.id === chosen("q")) || shown[0] : null;
+    const who = q => { const u = S.users.find(x => x.uid === q.uid); return esc(u ? u.name + " · " + u.no : "참가자"); };
+    const article = q => {
+      const sending = S.answerSending.has(q.id);
+      return `<article class="li"><div class="body"><div class="small muted">${who(q)} · ${fmtTime(q.at)}</div><div class="inquiry-text" data-noi18n>${esc(q.text)}</div>${q.answer ? inquiryReply(q) : `<form class="form inquiry-reply" data-ans="${esc(q.id)}"><label class="f">답변<textarea rows="3" maxlength="500" required>${esc(S.answerDrafts[q.id])}</textarea></label><p class="err" role="alert" ${S.answerErrors[q.id] ? "" : "hidden"}>${esc(S.answerErrors[q.id])}</p><button class="btn" type="submit" ${sending ? "disabled" : ""}>${sending ? "보내는 중…" : S.answerErrors[q.id] ? "다시 보내기" : "답변 보내기"}</button></form>`}</div></article>`;
+    };
+    const none = `<p class="small muted">${S.helpFilter === "open" ? "답변을 기다리는 문의가 없어요." : "답변한 문의가 없어요."}</p>`;
+    const inbox = `
+    <section class="card inquiry-card${two ? " pane-list" : ""}">
       <h2>참가자 문의함</h2>
       ${S.staffQuestionsError ? '<p class="err" role="status">문의 목록을 불러오지 못했어요. 연결과 운영진 계정을 확인해 주세요.</p>' : ""}
       <div class="chips inquiry-filters">${[["open", "답변 대기", open.length], ["answered", "답변 완료", answered.length]].map(([id, label, count]) => `<button class="chip" data-help-filter="${id}" aria-pressed="${id === S.helpFilter}">${label} ${count}건</button>`).join("")}</div>
-      <div class="list">${shown.slice(0, S.helpLimit).map(q => {
-        const u = S.users.find(x => x.uid === q.uid), sending = S.answerSending.has(q.id);
-        return `<article class="li"><div class="body"><div class="small muted">${esc(u ? u.name + " · " + u.no : "참가자")} · ${fmtTime(q.at)}</div><div class="inquiry-text" data-noi18n>${esc(q.text)}</div>${q.answer ? inquiryReply(q) : `<form class="form inquiry-reply" data-ans="${esc(q.id)}"><label class="f">답변<textarea rows="3" maxlength="500" required>${esc(S.answerDrafts[q.id])}</textarea></label><p class="err" role="alert" ${S.answerErrors[q.id] ? "" : "hidden"}>${esc(S.answerErrors[q.id])}</p><button class="btn" type="submit" ${sending ? "disabled" : ""}>${sending ? "보내는 중…" : S.answerErrors[q.id] ? "다시 보내기" : "답변 보내기"}</button></form>`}</div></article>`;
-      }).join("") || `<p class="small muted">${S.helpFilter === "open" ? "답변을 기다리는 문의가 없어요." : "답변한 문의가 없어요."}</p>`}</div>
+      <div class="list">${(two ? page.map(q => `<button type="button" class="li" data-q="${esc(q.id)}"${cur && cur.id === q.id ? ' aria-current="true"' : ""}><div class="body"><div class="small muted">${who(q)} · ${fmtTime(q.at)}</div><div class="inquiry-preview" data-noi18n>${esc(preview(q.text))}</div></div></button>`) : page.map(article)).join("") || none}</div>
       ${shown.length > S.helpLimit ? '<button class="btn ghost block" id="moreInquiries">문의 더 보기</button>' : ""}
-    </section>
+    </section>`;
+    return `${two ? `
+    ${split("q", inbox, "문의 상세", cur ? `<div class="list">${article(cur)}</div>` : empty("chat", "문의를 골라 주세요", "왼쪽 목록에서 문의를 누르면 여기에서 읽고 답할 수 있어요."), " inquiry-card")}` : inbox}
     <section class="card">
       <h2>공지 올리기</h2>
       <form class="form" id="notiForm">
@@ -1115,17 +1436,52 @@ const VIEWS = {
   }
 };
 
+// 가입 승인 대기 명단: 좁은·중간 화면은 카드 목록, 넓은 화면은 표 (고르는 칸·승인 단추는 같다)
+function approvalRows(approvals) {
+  if (!approvals.length) return `<div class="list">${empty("check", "확인할 가입 신청이 없어요", "새 신청이 오면 여기에 쌓여요.")}</div>`;
+  const pick = u => `<label class="check" style="margin:0"><input type="checkbox" class="ap-pick" value="${esc(u.uid)}" aria-label="${esc(u.name)} 선택"></label>`;
+  const hold = u => u.approvalStatus === "hold" ? ' <span class="pill p-mute">보류</span>' : "";
+  const ok = u => `<button class="btn mini" type="button" data-approve-profile="${esc(u.uid)}">승인</button>`;
+  if (!xwide()) return `<label class="check" style="margin-top:8px"><input type="checkbox" id="apAll"> 전체 선택</label>
+      <div class="list">${approvals.map(u => `<article class="li">${pick(u)}<div class="body"><b><span data-noi18n>${esc(u.name)}</span></b>${hold(u)}<div class="small muted">${esc(u.email)} · ${esc(affiliationLabel(u))} · ${u.mode === "online" ? "온라인" : "현장"}</div><div class="small muted">${fmtTime(u.createdAt)}${u.approvalNote ? ` · <span data-noi18n>${esc(u.approvalNote)}</span>` : ""}</div></div>${ok(u)}</article>`).join("")}</div>`;
+  return `<div class="table-wrap sticky-table" style="margin-top:8px" tabindex="0" role="region" aria-label="가입 승인 대기 명단"><table class="pick-table"><caption class="sr-only">가입 승인 대기 명단</caption>
+      <thead><tr><th scope="col"><label class="check" style="margin:0"><input type="checkbox" id="apAll" aria-label="전체 선택"></label></th><th scope="col">이름</th><th scope="col">이메일</th><th scope="col">소속</th><th scope="col">참여</th><th scope="col">신청</th><th scope="col"><span class="sr-only">승인</span></th></tr></thead>
+      <tbody>${approvals.map(u => `<tr><td>${pick(u)}</td><th scope="row"><span data-noi18n>${esc(u.name)}</span>${hold(u)}</th><td class="wrap">${esc(u.email)}</td><td class="wrap">${esc(affiliationLabel(u))}</td><td>${u.mode === "online" ? "온라인" : "현장"}</td><td class="wrap">${fmtTime(u.createdAt)}${u.approvalNote ? ` · <span data-noi18n>${esc(u.approvalNote)}</span>` : ""}</td><td class="r">${ok(u)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+// 참가자 표(넓은 화면)의 열과 정렬. 정렬을 고르지 않으면 이름순.
+const PEOPLE_COLS = [["name", "이름", u => u.name], ["no", "수강번호", u => u.no], ["org", "소속", u => affiliationLabel(u)], ["mode", "참여", u => modeLabel(u)], ["att", "출석", u => u.att.length]];
+function sortPeople(rows) {
+  const s = xwide() ? S.peopleSort : null, col = s && PEOPLE_COLS.find(c => c[0] === s.k);
+  if (!col) return rows;
+  const val = col[2];
+  return [...rows].sort((a, b) => { const x = val(a), y = val(b); return s.d * (typeof x === "number" ? x - y : String(x || "").localeCompare(String(y || ""), "ko")); });
+}
 function peopleList(rows, q, f) {
-  return `
-    <section class="card">
+  const two = wide(), cur = two ? S.users.find(u => u.uid === chosen("user")) : null;
+  const now = u => (cur && cur.uid === u.uid ? ' aria-current="true"' : "");
+  const pass = u => `<span class="pill ${u.att.length >= PASS_COUNT ? "p-ok" : u.att.length + u.rem < PASS_COUNT ? "p-bad" : "p-mute"} num">${u.att.length}/${LECTURES.length}</span>`;
+  const none = empty("search", "조건에 맞는 참가자가 없어요", "검색어나 거르기를 바꿔 보세요.");
+  const filters = `
+    <section class="card${two ? " people-filters" : ""}">
       <div class="row between"><h2 style="margin:0">참가자</h2><span class="small muted num">${rows.length} / ${S.users.length}명</span></div>
       <input class="search" id="pq" style="margin-top:10px" placeholder="이름, 수강번호, 소속, 지역 검색" value="${esc(q)}" aria-label="참가자 검색">
       <select id="pc" class="search" style="margin-top:8px" aria-label="소속 지역회의로 거르기"><option value="">모든 소속</option>${[...DOMESTIC, ...OVERSEAS, ORG_NONE].map(r => { const k = S.users.filter(u => orgKey(u) === r).length; return k || S.peopleC === r ? `<option value="${esc(r)}" ${S.peopleC === r ? "selected" : ""}>${r === ORG_NONE ? r : r + "지역회의"} (${k})</option>` : ""; }).join("")}</select>
       <div class="chips scroll" style="margin-top:10px">${[["all", "전체"], ["pass", "수료 요건 충족"], ["risk", "수료 위험"], ["lost", "수료 불가"], ["online", "온라인"], ["verify", `자문위원 인증 대기 ${S.users.filter(isPendingMember).length}`]].map(([k, l]) => `<button class="chip" data-pf="${k}" aria-pressed="${f === k}">${l}</button>`).join("")}</div>
-    </section>
-    <section class="card" style="padding-top:6px">
-      <div class="list" id="pList">${rows.length ? rows.slice(0, 300).map(u => `<button type="button" class="li" data-user="${esc(u.uid)}"><div class="body"><div class="k"><span data-noi18n>${esc(u.name)}</span> <span class="small muted" style="font-weight:400">${esc(affiliationLabel(u))}${u.org ? " · " + esc(u.org) : ""}</span></div><div class="small muted">${esc(u.no)} · ${esc(memberLabel(u))} · ${modeLabel(u)}${S.staffList.some(s => s.id === u.uid) ? " · 운영진" : ""}</div></div><span class="pill ${u.att.length >= PASS_COUNT ? "p-ok" : u.att.length + u.rem < PASS_COUNT ? "p-bad" : "p-mute"} num">${u.att.length}/${LECTURES.length}</span></button>`).join("") : empty("search", "조건에 맞는 참가자가 없어요", "검색어나 거르기를 바꿔 보세요.")}</div>
     </section>`;
+  const cards = `
+    <section class="card${two ? " pane-list" : ""}" style="padding-top:6px">
+      <div class="list" id="pList">${rows.length ? rows.slice(0, 300).map(u => `<button type="button" class="li" data-user="${esc(u.uid)}"${now(u)}><div class="body"><div class="k"><span data-noi18n>${esc(u.name)}</span> <span class="small muted" style="font-weight:400">${esc(affiliationLabel(u))}${u.org ? " · " + esc(u.org) : ""}</span></div><div class="small muted">${esc(u.no)} · ${esc(memberLabel(u))} · ${modeLabel(u)}${S.staffList.some(s => s.id === u.uid) ? " · 운영진" : ""}</div></div>${pass(u)}</button>`).join("") : none}</div>
+    </section>`;
+  if (!two) return filters + cards;
+  // 넓은 화면: 정렬할 수 있는 표. 머리글과 이름 열은 밀어도 자리에 남는다.
+  const sort = S.peopleSort;
+  const table = () => `
+    <section class="card pane-list" style="padding-top:6px">${rows.length ? `
+      <div class="table-wrap sticky-table" tabindex="0" role="region" aria-label="참가자 명단"><table class="pick-table"><caption class="sr-only">참가자 명단</caption>
+      <thead><tr>${PEOPLE_COLS.map(([k, l]) => `<th scope="col"${k === "att" ? ' class="r"' : ""} aria-sort="${sort && sort.k === k ? (sort.d > 0 ? "ascending" : "descending") : "none"}"><button type="button" class="th-sort" data-sort="${k}">${l}<span aria-hidden="true">${sort && sort.k === k ? (sort.d > 0 ? " ▲" : " ▼") : ""}</span></button></th>`).join("")}</tr></thead>
+      <tbody id="pList">${rows.slice(0, 300).map(u => `<tr${now(u)}><th scope="row"><button type="button" class="row-pick" data-user="${esc(u.uid)}"><span data-noi18n>${esc(u.name)}</span></button></th><td class="num">${esc(u.no)}</td><td class="wrap">${esc(affiliationLabel(u))}${u.org ? " · " + esc(u.org) : ""}</td><td>${modeLabel(u)}${S.staffList.some(s => s.id === u.uid) ? " · 운영진" : ""}</td><td class="r">${pass(u)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="list" id="pList">${none}</div>`}
+    </section>`;
+  return filters + split("user", xwide() ? table() : cards, "참가자 상세", cur ? userDetailHtml(cur.uid) : empty("users", "참가자를 골라 주세요", "목록에서 이름을 누르면 여기에 신청 정보와 출결이 보여요."));
 }
 
 // F11 외부 심사위원 초대 코드 입력 (가입서 없이 심사 화면만 열림)
@@ -1392,33 +1748,49 @@ async function copyText(t, msg, el) {
   try { await navigator.clipboard.writeText(t); toast(msg); }
   catch (e) { if (el) { el.focus(); el.select(); } toast("길게 눌러 직접 복사해 주세요"); }
 }
-function userSheet(uid) {
-  const u = S.users.find(x => x.uid === uid); if (!u) return;
+// 참가자 상세: 좁은 화면에서는 창, 중간·넓은 화면에서는 명단 옆 상세 칸 (내용과 동작은 같다)
+function userDetailHtml(uid) {
+  const u = S.users.find(x => x.uid === uid); if (!u) return "";
   const att = attOf(uid), isSt = S.staffList.some(s => s.id === uid), d = S.deepApps.find(a => a.uid === uid);
-  sheet(`<div class="row between"><h2 style="margin:0;font-size:1.05rem"><span data-noi18n>${esc(u.name)}</span></h2><span class="pill p-gold">${esc(u.no)}</span></div>
+  return `<div class="row between"><h2 style="margin:0;font-size:1.05rem"><span data-noi18n>${esc(u.name)}</span></h2><span class="pill p-gold">${esc(u.no)}</span></div>
   <dl class="kv" style="margin-top:10px"><dt>이메일</dt><dd>${esc(u.email)}</dd><dt>출생</dt><dd>${esc(u.birthYear)}년</dd><dt>민주평통</dt><dd>${esc(affiliationLabel(u))}</dd><dt>구분</dt><dd>${esc(memberLabel(u))}${u.memberType === "자문위원" && u.memberNo ? ` · 위촉 번호 ${esc(u.memberNo)}` : ""}</dd><dt>지역</dt><dd>${esc(u.region)}</dd><dt>소속</dt><dd>${esc(u.org || "-")}</dd><dt>연락처</dt><dd>${esc(u.phone || "-")}</dd><dt>참여</dt><dd>${modeLabel(u)}</dd><dt>사진 동의</dt><dd>${u.photoConsent ? "동의" : "미동의"}</dd><dt>심화</dt><dd>${d ? DEEP_STATUS[d.status] : "미지원"}</dd></dl>
   <h3 style="margin:14px 0 6px;font-size:.9rem">출결 (눌러서 수동 처리)</h3>
   <div class="row" style="gap:6px">${LECTURES.map(l => `<button class="dot ${att.includes(l.n) ? "done" : ""}" style="flex:1;border:0;cursor:pointer" data-man="${l.n}" aria-pressed="${att.includes(l.n)}" aria-label="${l.n}강 ${att.includes(l.n) ? "출석 취소" : "출석 처리"}">${l.n}</button>`).join("")}</div>
   <p class="small muted" style="margin:8px 0 0">휴대폰 분실, 중계 접속 확인 등 예외 상황에만 쓰세요. 처리한 운영진이 함께 기록돼요.</p>
   ${u.memberType === "자문위원" ? `<h3 style="margin:14px 0 6px;font-size:.9rem">자문위원 인증</h3><p class="small muted" style="margin:0 0 8px">${esc(affiliationLabel(u))} ${esc(u.memberTerm || "")} 자문위원 명단과 이름·소속이 맞는지 확인한 뒤 눌러 주세요.</p><div class="row wrap" style="gap:8px">${u.memberVerified === "verified" ? '<button class="btn ghost mini" data-ver="pending">인증 취소</button>' : '<button class="btn mini" data-ver="verified">자문위원 인증</button><button class="btn ghost mini" data-ver="rejected">명단에 없음 (반려)</button>'}</div>` : ""}
   ${u.mode !== "online" ? `<div class="row wrap" style="gap:8px;margin-top:12px">${u.onsiteWaitlist ? '<span class="pill p-warn">현장 대기</span>' : ""}<button class="btn ghost mini" id="toOnline">온라인으로 전환</button></div>` : ""}
-  <div class="row wrap" style="gap:8px;margin-top:12px">${isSt || !isAdmin() ? "" : '<button class="btn ghost mini" id="mkStaff">운영진으로 지정</button><button class="btn ghost mini" id="mkJudge">심사위원으로 지정</button>'}</div>`);
-  const tOn = $("#toOnline");
-  tOn && (tOn.onclick = async () => { if (!(await confirmSheet("온라인 참여로 바꿀까요?", `${u.name}님의 참여 방식이 온라인으로 바뀌고 현장 자리가 하나 비어요.`, "바꾸기"))) return; try { await B.setParticipantMode(uid, "online"); toast("온라인 참여로 바꿨어요"); closeSheet(); } catch { toast("처리하지 못했어요"); } });
-  const mj = $("#mkJudge");
+  <div class="row wrap" style="gap:8px;margin-top:12px">${isSt || !isAdmin() ? "" : '<button class="btn ghost mini" id="mkStaff">운영진으로 지정</button><button class="btn ghost mini" id="mkJudge">심사위원으로 지정</button>'}</div>`;
+}
+function bindUserDetail(uid, root, inSheet) {
+  const u = S.users.find(x => x.uid === uid); if (!u || !root) return;
+  const one = sel => root.querySelector(sel), all = sel => [...root.querySelectorAll(sel)];
+  const tOn = one("#toOnline");
+  tOn && (tOn.onclick = async () => { if (!(await confirmSheet("온라인 참여로 바꿀까요?", `${u.name}님의 참여 방식이 온라인으로 바뀌고 현장 자리가 하나 비어요.`, "바꾸기"))) return; try { await B.setParticipantMode(uid, "online"); toast("온라인 참여로 바꿨어요"); if (inSheet) closeSheet(); } catch { toast("처리하지 못했어요"); } });
+  const mj = one("#mkJudge");
   mj && (mj.onclick = async () => { if (!(await confirmSheet("심사위원으로 지정할까요?", `${u.name}님은 해커톤 심사 화면만 쓸 수 있고, 참가자 개인정보는 볼 수 없어요.`, "지정하기"))) return; try { await B.addStaff(uid, u.name, "judge"); toast("심사위원으로 지정했어요"); } catch (e) { toast("지정하지 못했어요"); } });
-  $$("[data-ver]").forEach(b => (b.onclick = async () => {
+  all("[data-ver]").forEach(b => (b.onclick = async () => {
     const v = b.dataset.ver;
-    try { await B.setMemberVerified(uid, v); const t = S.users.find(x => x.uid === uid); if (t) t.memberVerified = v; toast(v === "verified" ? `${u.name}님을 자문위원으로 인증했어요` : v === "rejected" ? "인증을 반려했어요" : "인증을 취소했어요"); closeSheet(); render(); }
+    try { await B.setMemberVerified(uid, v); const t = S.users.find(x => x.uid === uid); if (t) t.memberVerified = v; toast(v === "verified" ? `${u.name}님을 자문위원으로 인증했어요` : v === "rejected" ? "인증을 반려했어요" : "인증을 취소했어요"); if (inSheet) { closeSheet(); render(); } else redraw(); }
     catch (e) { console.error(e); toast("처리하지 못했어요"); }
   }));
-  $$("[data-man]").forEach(b => (b.onclick = async () => {
+  all("[data-man]").forEach(b => (b.onclick = async () => {
     const n = +b.dataset.man, on = attOf(uid).includes(n);
     try { if (on) await B.removeAttendance(uid, n); else await B.recordAttendance(uid, n, "manual"); toast(`${u.name} ${n}강 ${on ? "출석 취소" : "출석 처리"}`); b.classList.toggle("done", !on); b.setAttribute("aria-pressed", !on); }
     catch (e) { toast("처리하지 못했어요"); }
   }));
-  const mk = $("#mkStaff");
+  const mk = one("#mkStaff");
   mk && (mk.onclick = async () => { if (!(await confirmSheet("운영진으로 지정할까요?", `${u.name}님이 모든 참가자 정보와 출결을 보고 고칠 수 있게 돼요.`, "지정하기"))) return; try { await B.addStaff(uid, u.name, "staff"); toast("운영진으로 지정했어요"); } catch (e) { toast("지정하지 못했어요"); } });
+}
+function userSheet(uid) {
+  const html = userDetailHtml(uid); if (!html) return;
+  sheet(html, null, { kind: "user", id: uid });
+  bindUserDetail(uid, $("#sheetHost .sheet"), true);
+}
+// 참가자 고르기: 좁은 화면은 창, 중간·넓은 화면은 오른쪽 상세 칸
+function openUser(uid) {
+  if (!wide()) return userSheet(uid);
+  pickDetail("user", uid);
+  redraw("#detailPane");
 }
 
 /* ───────── QR 스캐너 ───────── */
@@ -1581,7 +1953,7 @@ function bindOnline(button) {
 
 /* ───────── 이벤트 연결 ───────── */
 function bindCommon(v) {
-  v.querySelectorAll("[data-lec]").forEach(b => (b.onclick = () => lectureSheet(+b.dataset.lec)));
+  v.querySelectorAll("[data-lec]").forEach(b => (b.onclick = () => openLecture(+b.dataset.lec)));
   v.querySelectorAll("[data-quick]").forEach(b => (b.onclick = () => go(b.dataset.quick)));
 }
 const BIND = {
@@ -1598,6 +1970,7 @@ const BIND = {
   },
   sched() {
     $$("[data-ssub]").forEach(b => (b.onclick = () => { S.schedSub = b.dataset.ssub; render(); }));
+    const sb = $("#detailPane #surveyBtn"); if (sb) sb.onclick = () => surveySheet(shownLecture().n);
     const a = $("#applyBtn"); a && (a.onclick = deepForm);
     const e = $("#editDeep"); e && (e.onclick = deepForm);
   },
@@ -1760,7 +2133,18 @@ const BIND = {
     if (q) q.oninput = () => { S.peopleQ = q.value; clearTimeout(q.t); q.t = setTimeout(() => { const pos = q.selectionStart; render(); const n = $("#pq"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
     const pc = $("#pc"); if (pc) pc.onchange = e => { S.peopleC = e.target.value; render(); };
     $$("[data-pf]").forEach(b => (b.onclick = () => { S.peopleF = b.dataset.pf; render(); }));
-    $$("[data-user]").forEach(b => (b.onclick = () => userSheet(b.dataset.user)));
+    $$("[data-user]").forEach(b => (b.onclick = () => openUser(b.dataset.user)));
+    // 표(넓은 화면): 줄 어디를 눌러도 고르고, 머리글을 누르면 오름차순 → 내림차순 → 이름순으로 바뀐다
+    $$("tbody#pList tr").forEach(tr => (tr.onclick = e => { if (!e.target.closest("button,a,input,label")) openUser(tr.querySelector("[data-user]").dataset.user); }));
+    // 정렬: 오름차순 → 내림차순 → 기본(이름순). 누른 머리글 단추에 초점을 남긴다(단추를 눌러도 초점이 가지 않는 브라우저가 있다).
+    $$("[data-sort]").forEach(b => (b.onclick = () => {
+      const k = b.dataset.sort, s = S.peopleSort;
+      S.peopleSort = s && s.k === k ? (s.d > 0 ? { k, d: -1 } : null) : { k, d: 1 };
+      redraw();
+      const again = pick1(`button[data-sort="${k}"]`);
+      if (again) again.focus({ preventScroll: true });
+    }));
+    const pane = $("#detailPane"), shownUser = chosen("user"); if (pane && shownUser != null) bindUserDetail(shownUser, pane, false);
     $$("[data-approve-profile]").forEach(button => button.onclick = async () => {
       const applicant = S.pendingApprovals.find(profile => profile.uid === button.dataset.approveProfile);
       if (!applicant) return;
@@ -1857,6 +2241,7 @@ const BIND = {
     });
     const more = $("#moreInquiries");
     if (more) more.onclick = () => { S.helpLimit += 25; refresh(); };
+    $$("[data-q]").forEach(b => (b.onclick = () => { pickDetail("q", b.dataset.q); redraw("#detailPane"); }));
     $$("[data-ans]").forEach(form => {
       const id = form.dataset.ans, field = form.querySelector("textarea"), button = form.querySelector("button"), error = form.querySelector(".err");
       field.oninput = () => { S.answerDrafts[id] = field.value; };
@@ -2093,7 +2478,7 @@ async function onSignedIn(u) {
   unsubs.push(B.watchInboxReads(keys => { S.reads = new Set(keys); S.inboxError = false; refresh(); }, () => { S.inboxError = true; refresh(); }));
   if (S.profile && (S.staff || isApprovedProfile(S.profile))) startProfileData();
   if (S.role === "a") startStaffData();
-  if (S.profile || S.console) { shell(); render("fwd"); } else render();
+  if (S.profile || S.console) { applyHash(); shell(); render("fwd"); } else render();
 }
 function startProfileData() {
   if (S._profSubs) return; S._profSubs = true;
@@ -2193,9 +2578,10 @@ async function boot() {
       myAtt: [], notices: [], deepApp: null, myQs: [], reads: new Set(), inboxError: false, noticesError: false, links: {}, mySurveys: [], myCert: null, surveys: [], certs: [], purgeLog: [], assign: {}, myAssign: null, rollcall: [], myRoll: [], invites: [],
       users: [], pendingApprovals: [], allAtt: [], deepApps: [], questions: [], scores: [], staffList: [], chat: [], scanLecture: null,
       myQuestionsError: false, staffQuestionsError: false, helpDraft: "", helpRequest: null, helpSending: false,
-      answerDrafts: {}, answerErrors: {}, answerSending: new Set(), helpFilter: "open", helpLimit: 25
+      answerDrafts: {}, answerErrors: {}, answerSending: new Set(), helpFilter: "open", helpLimit: 25,
+      sel: freshSel(), picked: {}, detail: null, inboxSel: null, inboxSeen: new Set(), peopleSort: null
     });
-    if (u) await onSignedIn(u); else { try { localStorage.removeItem("psb_pass"); } catch (e) {} renderAuth(); }
+    if (u) await onSignedIn(u); else { try { localStorage.removeItem("psb_pass"); } catch (e) {} renderAuth(); syncHash(); }
     finishSplash();
   });
   offlineBanner();

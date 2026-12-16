@@ -6,6 +6,9 @@
 //   ④ 회전·창 나누기로 단계가 바뀌어도 다시 불러오지 않고 쓰던 내용이 남는지
 //   ⑤ 수강 신청 양식(3단계)이 모든 폭에서 넘치지 않고 단추까지 닿는지
 //   ⑥ 개인정보 처리방침·이용약관(문서와 앱 안의 창)의 표가 화면 밖으로 나가지 않는지
+//   ⑦ 목록·상세 2분할: 좁은 화면은 목록 → 상세 창, 중간·넓은 화면은 목록 | 상세 칸.
+//      고른 항목이 주소(#화면/항목)에 남고, 단계가 바뀌면 보던 상세를 이어서 보여 주는지
+//   ⑧ 알림함의 알림 유형(공지·문의 답변·출석·심화 결과)이 화면 단계마다 맞는 자리로 열리는지
 //
 // 실행:  PSB_BUILD_MODE=development npm run build:web && npm run test:responsive
 // 선택:  PSB_BROWSERS=chromium,webkit (기본) · PSB_CHROMIUM=<Chromium 실행 파일> · PSB_SIZES=360x800,1440x900
@@ -18,6 +21,7 @@ import { extname, resolve, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium, webkit } from 'playwright';
 import { sizeClass } from '../www/js/layout.js';
+import { LECTURES } from '../www/js/config.js';
 
 const root = resolve('www');
 const types = {
@@ -43,25 +47,33 @@ const MENU = {
   a: ['할 일', '참가자', '출석', '소통', '과정'],
   j: ['심사']
 };
-// 역할마다 돌아볼 화면: [이름, 여는 방법]
+// 상세 열기: 좁은 화면에서는 창이 뜨고, 중간·넓은 화면에서는 목록 옆 상세 칸에 보인다
+const openDetail = selector => async (page, screen) => {
+  await page.locator(selector).first().click();
+  await page.locator(screen.size === 'compact' ? '.sheet' : 'main#view > .split [aria-current="true"]').waitFor();
+};
+// 역할마다 돌아볼 화면: [이름, 여는 방법, 종류, 중간·넓은 화면에서 보여야 하는 2분할]
+//   종류 'sheet'  = 어느 화면에서나 창
+//        'detail' = 좁은 화면은 창, 중간·넓은 화면은 상세 칸
 const SCREENS = {
   p: [
     ['홈', async page => tab(page, 'home')],
-    ['과정-기본', async page => tab(page, 'sched')],
-    ['과정-강의 안내 창', async page => { await page.locator('main [data-lec]').first().click(); await page.locator('.sheet').waitFor(); }, 'sheet'],
+    ['과정-기본', async page => tab(page, 'sched'), '', 'lec'],
+    ['과정-강의 안내', openDetail('main [data-lec]'), 'detail', 'lec'],
     ['과정-심화', async page => { await page.locator('[data-ssub="deep"]').click(); }],
     ['수강증', async page => tab(page, 'att')],
-    ['소식', async page => tab(page, 'ai')],
+    ['소식', async page => tab(page, 'ai'), '', 'notice'],
+    ['소식-공지', openDetail('main [data-notice]'), 'detail', 'notice'],
     ['나', async page => tab(page, 'me')],
     ['알림함 창', async page => { await page.locator('#bellBtn').click(); await page.locator('.sheet').waitFor(); }, 'sheet']
   ],
   a: [
     ['할 일', async page => tab(page, 'dash')],
     ['참가자-승인 대기', async page => tab(page, 'people')],
-    ['참가자-명단', async page => { await page.locator('[data-psub="list"]').click(); }],
-    ['참가자-상세 창', async page => { await page.locator('#pList [data-user]').first().click(); await page.locator('.sheet').waitFor(); }, 'sheet'],
+    ['참가자-명단', async page => { await page.locator('[data-psub="list"]').click(); }, '', 'user'],
+    ['참가자-상세', openDetail('#pList [data-user]'), 'detail', 'user'],
     ['출석', async page => tab(page, 'scan')],
-    ['소통', async page => tab(page, 'noti')],
+    ['소통', async page => tab(page, 'noti'), '', 'q'],
     ['과정-강의', async page => tab(page, 'course')],
     ['과정-심화 선발', async page => { await page.locator('[data-csub="deep"]').click(); }],
     ['과정-심화 운영', async page => { await page.locator('[data-csub="deepops"]').click(); }],
@@ -211,7 +223,22 @@ function measure() {
     menu: buttons.map(b => ({ name: b.querySelector('span').textContent.trim(), box: box(b), icon: box(b.querySelector('svg')), text: box(b.querySelector('span')), current: b.getAttribute('aria-current') === 'page' })),
     indicator: box(q('nav.tabs .ind')),
     tokens: { rail: token('--rail-w'), menu: token('--menu-w'), contentMax: token('--content-max'), gutter: token('--gutter'), gutterWide: token('--gutter-wide') },
+    split: !!q('main#view > .split'),
     outside, clipped
+  };
+}
+// 목록·상세 2분할을 잰다
+function measureSplit() {
+  const text = el => (el ? el.textContent.trim().replace(/\s+/g, ' ') : '');
+  const box = el => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom }; };
+  const split = document.querySelector('main#view > .split'), sheet = document.querySelector('.sheet');
+  const base = { hash: location.hash, sheet: sheet ? text(sheet) : null, focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName.toLowerCase() : '' };
+  if (!split) return { ...base, split: false };
+  const [list, pane] = split.children;
+  return {
+    ...base, split: true, kind: split.dataset.split, list: box(list), pane: box(pane), view: box(document.querySelector('main#view')),
+    paneText: text(document.querySelector('#detailPane')), current: text(split.querySelector('[aria-current="true"]')),
+    sticky: getComputedStyle(pane).position
   };
 }
 
@@ -247,6 +274,7 @@ function checkFrame(m, screen, role, where) {
     assert.ok(new Set(m.menu.map(item => Math.round(item.box.y))).size === 1, `${where}: 메뉴 단추는 가로 한 줄`);
     for (const item of m.menu) assert.ok(item.text.y >= item.icon.bottom - 1, `${where}: 메뉴 '${item.name}'는 아이콘 아래 이름`);
     assert.equal(m.mainDisplay, 'flex', `${where}: 본문은 1열`);
+    assert.equal(m.split, false, `${where}: 좁은 화면에는 2분할이 없어야 함 (목록 → 상세 창)`);
     near(m.main.x, 0, `${where}: 본문 왼쪽`); near(m.main.w, m.vw, `${where}: 본문 폭`);
     near(m.main.y, m.top.bottom, `${where}: 본문은 머리줄 바로 아래`);
     for (const child of m.children) { near(child.x, 16, `${where}: 카드 왼쪽`); near(child.w, m.vw - 32, `${where}: 카드 폭`); }
@@ -279,6 +307,19 @@ function checkFrame(m, screen, role, where) {
   assert.equal(m.mainDisplay, 'grid', `${where}: 본문은 칸 나눔`);
   assert.ok(m.mainColumns >= 2, `${where}: 본문 2열 이상 (${m.mainColumns}열)`);
   for (const child of m.children) assert.ok(child.x >= m.main.x + m.mainPadLeft - 1 && child.right <= bodyRight + 1, `${where}: 카드가 본문 칸 안에 있어야 함`);
+}
+
+// 중간·넓은 화면의 2분할: 왼쪽 목록 | 오른쪽 상세 칸 (창이 아님)
+function checkSplit(s, kind, where) {
+  assert.ok(s.split, `${where}: 목록·상세 2분할이 있어야 함`);
+  assert.equal(s.kind, kind, `${where}: 2분할 종류`);
+  assert.equal(s.sheet, null, `${where}: 상세는 창이 아니라 오른쪽 칸에 보여야 함`);
+  assert.ok(s.list.right <= s.pane.x + 1, `${where}: 목록은 왼쪽, 상세는 오른쪽`);
+  assert.ok(s.list.w >= 200 && s.pane.w >= 200, `${where}: 목록 ${s.list.w}px · 상세 ${s.pane.w}px (각 200px 이상)`);
+  near(s.list.y, s.pane.y, `${where}: 목록과 상세의 위쪽 끝선`);
+  assert.equal(s.sticky, 'sticky', `${where}: 상세 칸은 목록을 밀어도 화면에 남아야 함`);
+  assert.ok(s.pane.h <= s.view.h + 1, `${where}: 상세 칸 ${s.pane.h}px가 본문 높이 ${s.view.h}px보다 크면 안 됨`);
+  assert.ok(s.pane.bottom <= s.view.bottom + 1, `${where}: 상세 칸이 처음 자리에서 화면 아래로 넘치면 안 됨 (아래 ${s.pane.bottom} > 본문 아래 ${s.view.bottom})`);
 }
 
 function checkSheet(m, screen, where) {
@@ -346,13 +387,18 @@ for (const engine of engines) {
       test(`${title}: ${roleName} 화면`, async () => {
         const { context, page, errors } = await enterDemo(engine, screen, role);
         try {
-          for (const [name, go, kind] of full ? SCREENS[role] : SCREENS[role].slice(0, 1)) {
-            await go(page);
+          for (const [name, go, kind, split] of full ? SCREENS[role] : SCREENS[role].slice(0, 1)) {
+            await go(page, screen);
             await settle(page);
             const where = `${roleName} ${name}`;
             const m = await page.evaluate(measure);
             checkScreen(m, screen, where);
-            if (kind === 'sheet') {
+            if (split && screen.size !== 'compact') {
+              const s = await page.evaluate(measureSplit);
+              checkSplit(s, split, where);
+              if (kind === 'detail') assert.ok(s.current && s.paneText, `${where}: 고른 항목이 목록에 표시되고 상세 칸에 내용이 보여야 함`);
+            }
+            if (kind === 'sheet' || (kind === 'detail' && screen.size === 'compact')) {
               checkSheet(m, screen, where);
               await shoot(page, engine, screen, `${roleName}-${name}`);
               await page.locator('#sclose').click();
@@ -447,6 +493,223 @@ for (const engine of engines) {
       }
       assert.deepEqual(errors, [], '앱 오류');
     } finally { await context.close(); }
+  });
+
+  // 목록·상세 2분할 (계획(안) 4장·6장): 고른 항목이 주소에 남고, 단계가 바뀌면 보던 상세를 이어서 보여 준다
+  test(`${engine}: 2분할에서 고른 항목은 주소에 남고 단계가 바뀌어도 이어서 보인다 (참가자)`, async () => {
+    const { context, page, errors } = await enterDemo(engine, { width: 1180, height: 820 }, 'p');
+    try {
+      const resize = async (width, height) => { await page.setViewportSize({ width, height }); await page.waitForFunction(expected => document.body.dataset.size === expected, sizeClass(width)); await settle(page); };
+      const second = LECTURES[1].title, today = LECTURES[2].title;   // 시연 시각은 3강 진행일
+      await tab(page, 'sched');
+      let s = await page.evaluate(measureSplit);
+      checkSplit(s, 'lec', '넓은 화면 과정');
+      assert.ok(s.paneText.includes(today), '고르기 전에는 오늘 강의가 상세 칸에 보여야 함');
+      assert.equal(s.hash, '#sched', '고르기 전 주소');
+      await page.locator('main [data-lec="2"]').click();
+      await page.waitForFunction(() => location.hash === '#sched/2');
+      s = await page.evaluate(measureSplit);
+      checkSplit(s, 'lec', '2강을 고른 뒤');
+      assert.ok(s.paneText.includes(second) && s.current.includes(second), '고른 강의가 목록 표시와 상세 칸에 보여야 함');
+      assert.equal(s.focus, 'detailPane', '고르면 초점이 상세 칸으로 가야 함');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.lec), '2', 'Esc를 누르면 목록의 고른 항목으로 돌아가야 함');
+
+      await resize(390, 844);
+      await page.locator('.sheet').waitFor();
+      s = await page.evaluate(measureSplit);
+      assert.equal(s.split, false, '좁은 화면에는 2분할이 없어야 함');
+      assert.ok(s.sheet.includes(second), '좁은 화면에서는 보던 강의가 창으로 이어져야 함');
+      assert.equal(s.hash, '#sched/2', '좁은 화면에서도 주소가 그대로여야 함');
+
+      await resize(744, 1133);
+      s = await page.evaluate(measureSplit);
+      checkSplit(s, 'lec', '중간 화면으로 바꾼 뒤');
+      assert.ok(s.paneText.includes(second), '중간 화면에서는 보던 강의가 상세 칸으로 이어져야 함');
+
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('main#view[data-view="sched"] #detailPane').waitFor();
+      s = await page.evaluate(measureSplit);
+      assert.ok(s.paneText.includes(second), '새로 고쳐도 주소에 적힌 강의가 보여야 함');
+      assert.equal(s.hash, '#sched/2', '새로 고친 뒤 주소');
+
+      await resize(390, 844);
+      await page.locator('#sclose').click();
+      await page.locator('.sheet').waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => location.hash), '#sched', '창을 닫으면 주소에서 항목이 빠져야 함');
+      await resize(1180, 820);
+      s = await page.evaluate(measureSplit);
+      checkSplit(s, 'lec', '창을 닫고 넓힌 뒤');
+      assert.ok(s.paneText.includes(today), '창을 닫은 뒤에는 다시 오늘 강의가 보여야 함');
+
+      // 소식: 공지 목록 | 공지 내용. 누르면 읽음으로 바뀐다.
+      await tab(page, 'ai');
+      s = await page.evaluate(measureSplit);
+      checkSplit(s, 'notice', '넓은 화면 소식');
+      assert.equal(s.current, '', '공지는 누르기 전에는 고른 것이 없어야 함 (읽음 처리와 맞물림)');
+      const notice = page.locator('main [data-notice]').last();
+      const noticeId = await notice.getAttribute('data-notice'), noticeTitle = (await notice.locator('.k').textContent()).trim();
+      await notice.click();
+      await page.waitForFunction(id => location.hash === '#ai/' + id, noticeId);
+      await page.locator(`main [data-notice="${noticeId}"] .unread`).waitFor({ state: 'detached' });
+      s = await page.evaluate(measureSplit);
+      assert.ok(s.paneText.includes(noticeTitle) && s.current.includes(noticeTitle), '고른 공지가 상세 칸에 보여야 함');
+      await resize(375, 667);
+      await page.locator('.sheet').waitFor();
+      assert.ok((await page.evaluate(measureSplit)).sheet.includes(noticeTitle), '좁은 화면에서는 보던 공지가 창으로 이어져야 함');
+      await resize(820, 1180);
+      s = await page.evaluate(measureSplit);
+      checkSplit(s, 'notice', '다시 중간 화면');
+      assert.ok(s.paneText.includes(noticeTitle), '중간 화면에서는 보던 공지가 상세 칸으로 이어져야 함');
+      assert.deepEqual(errors, [], '앱 오류');
+    } finally { await context.close(); }
+  });
+
+  test(`${engine}: 2분할에서 고른 항목은 주소에 남고 단계가 바뀌어도 이어서 보인다 (운영진)`, async () => {
+    const { context, page, errors } = await enterDemo(engine, { width: 1180, height: 820 }, 'a');
+    try {
+      const resize = async (width, height) => { await page.setViewportSize({ width, height }); await page.waitForFunction(expected => document.body.dataset.size === expected, sizeClass(width)); await settle(page); };
+      await tab(page, 'people');
+      await page.locator('[data-psub="list"]').click();
+      let s = await page.evaluate(measureSplit);
+      checkSplit(s, 'user', '넓은 화면 참가자');
+      assert.equal(s.current, '', '참가자는 누르기 전에는 상세를 보여 주지 않아야 함');
+      // 넓은 화면은 표: 머리글과 이름 열이 고정되고, 머리글을 누르면 정렬된다
+      const table = await page.evaluate(() => {
+        const wrap = document.querySelector('.sticky-table'), head = wrap.querySelector('thead th'), name = wrap.querySelector('tbody th');
+        return { rows: wrap.querySelectorAll('tbody tr').length, head: getComputedStyle(head).position, name: getComputedStyle(name).position, scrollsY: wrap.scrollHeight > wrap.clientHeight, bottom: wrap.getBoundingClientRect().bottom, viewBottom: document.querySelector('main#view').getBoundingClientRect().bottom };
+      });
+      assert.ok(table.rows > 10, '참가자 표의 줄');
+      assert.equal(table.head, 'sticky', '표 머리글 고정'); assert.equal(table.name, 'sticky', '표 이름 열 고정');
+      assert.ok(table.scrollsY && table.bottom <= table.viewBottom + 1, '표는 화면 높이 안에서 밀려야 함 (머리글이 늘 보임)');
+      const column = () => page.locator('tbody#pList tr td:last-child').evaluateAll(cells => cells.map(cell => parseInt(cell.textContent, 10)));
+      const names = () => page.locator('tbody#pList [data-user]').evaluateAll(cells => cells.map(cell => cell.textContent.trim()));
+      const byName = await names();
+      assert.deepEqual(byName, [...byName].sort((a, b) => a.localeCompare(b, 'ko')), '기본은 이름순');
+      await page.locator('[data-sort="att"]').click();
+      let values = await column();
+      assert.deepEqual(values, [...values].sort((a, b) => a - b), '출석 오름차순');
+      assert.equal(await page.locator('th[aria-sort="ascending"]').count(), 1, '정렬 방향 표시');
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.sort), 'att', '정렬한 뒤에도 초점은 머리글 단추에');
+      await page.locator('[data-sort="att"]').click();
+      values = await column();
+      assert.deepEqual(values, [...values].sort((a, b) => b - a), '출석 내림차순');
+      await page.locator('[data-sort="att"]').click();
+      assert.deepEqual(await names(), byName, '세 번째에는 이름순으로 돌아옴');
+
+      const row = page.locator('tbody#pList tr').nth(2);
+      const uid = await row.locator('[data-user]').getAttribute('data-user'), name = (await row.locator('[data-user]').textContent()).trim();
+      await row.locator('td').nth(1).click();   // 줄 어디를 눌러도 고른다
+      await page.waitForFunction(id => location.hash === '#people:list/' + id, uid);
+      s = await page.evaluate(measureSplit);
+      checkSplit(s, 'user', '참가자를 고른 뒤');
+      assert.ok(s.paneText.includes(name) && s.current.includes(name), '고른 참가자가 상세 칸에 보여야 함');
+      // 상세 칸에서도 수동 출결이 된다
+      const last = page.locator('#detailPane [data-man="5"]');
+      assert.equal(await last.getAttribute('aria-pressed'), 'false');
+      await last.click();
+      await page.locator('#detailPane [data-man="5"][aria-pressed="true"]').waitFor();
+      await page.locator('#detailPane [data-man="5"][aria-pressed="true"]').click();
+      await page.locator('#detailPane [data-man="5"][aria-pressed="false"]').waitFor();
+
+      await resize(390, 844);
+      await page.locator('.sheet').waitFor();
+      s = await page.evaluate(measureSplit);
+      assert.equal(s.split, false, '좁은 화면에는 2분할이 없어야 함');
+      assert.ok(s.sheet.includes(name), '좁은 화면에서는 보던 참가자가 창으로 이어져야 함');
+      await resize(744, 1133);
+      s = await page.evaluate(measureSplit);
+      checkSplit(s, 'user', '중간 화면 참가자');
+      assert.ok(s.paneText.includes(name) && s.current.includes(name), '중간 화면에서는 보던 참가자가 상세 칸으로 이어져야 함');
+      assert.equal(await page.locator('.sticky-table').count(), 0, '중간 화면은 표가 아니라 카드 목록');
+
+      // 소통: 답변을 쓰다가 단계가 바뀌어도 쓰던 글이 남는다
+      await resize(1180, 820);
+      await tab(page, 'noti');
+      s = await page.evaluate(measureSplit);
+      checkSplit(s, 'q', '넓은 화면 소통');
+      assert.ok(s.current && s.paneText.includes('답변'), '고르지 않아도 맨 위 문의가 상세 칸에 보여야 함');
+      await page.locator('#detailPane textarea').fill('단계가 바뀌어도 남는 답변');
+      await resize(390, 844);
+      assert.equal(await page.locator('main article textarea').first().inputValue(), '단계가 바뀌어도 남는 답변', '좁은 화면에서 쓰던 답변');
+      assert.equal(await page.evaluate(() => document.activeElement.tagName), 'TEXTAREA', '쓰던 칸에 초점이 남아야 함');
+      await resize(820, 1180);
+      assert.equal(await page.locator('#detailPane textarea').inputValue(), '단계가 바뀌어도 남는 답변', '중간 화면에서 쓰던 답변');
+      await page.locator('[data-help-filter="answered"]').click();
+      s = await page.evaluate(measureSplit);
+      checkSplit(s, 'q', '답변 완료 목록');
+      assert.ok(s.paneText.includes('운영진 답변'), '답변 완료 문의는 답변과 함께 보여야 함');
+      assert.deepEqual(errors, [], '앱 오류');
+    } finally { await context.close(); }
+  });
+
+  // 알림 (계획(안) 5장): 알림함의 알림 유형 전부가 3개 화면 단계에서 해당 항목으로 열린다
+  test(`${engine}: 알림은 화면 단계마다 맞는 자리로 열린다`, async () => {
+    for (const [width, height] of [[390, 844], [744, 1133], [1180, 820]]) {
+      const screen = { width, height, key: `${width}x${height}`, size: sizeClass(width) };
+      const { context, page, errors } = await enterDemo(engine, screen, 'p');
+      try {
+        // 시연 자료에 없는 알림 유형(문의 답변, 심화 결과)을 이 브라우저의 시연 저장소에 더한 뒤 다시 연다
+        await page.evaluate(() => {
+          const key = 'psb_demo_seed_v1', data = JSON.parse(localStorage.getItem(key)), me = data.me.uid, now = Date.now();
+          data.questions.push({ id: 'screen_q1', uid: me, text: '화면 시험용 문의', status: 'answered', answer: '화면 시험용 답변', answeredBy: 'demo_admin', at: now - 7_200_000, answeredAt: now - 3_600_000 });
+          data.deepApps[me] = { uid: me, essay: '화면 시험용 지원서', theme: '기타', arrival: '아직 모름', status: 'selected', at: now - 86_400_000, decidedAt: now - 1_800_000 };
+          localStorage.setItem(key, JSON.stringify(data));
+        });
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.locator('nav.tabs [data-tab]').first().waitFor();
+        const bell = async type => {
+          await page.locator('#bellBtn').click();
+          const item = page.locator('#sbg [data-inbox-index]').filter({ hasText: new RegExp(`^${type} ·`) }).first();
+          await item.waitFor();
+          return item;
+        };
+        const where = `${screen.key} 알림`;
+
+        // ① 공지: 좁은 화면은 상세 창, 중간·넓은 화면은 알림함의 오른쪽 칸
+        let item = await bell('공지');
+        const title = (await item.locator('strong').textContent()).trim();
+        await item.click();
+        if (screen.size === 'compact') {
+          await page.locator('#sbg [data-inbox-index]').first().waitFor({ state: 'detached' });
+          assert.ok((await page.locator('.sheet').textContent()).includes(title), `${where}: 공지는 상세 창으로 열려야 함`);
+        } else {
+          await page.locator('#inboxPane h2').waitFor();
+          assert.ok((await page.locator('#inboxPane').textContent()).includes(title), `${where}: 공지는 알림함 오른쪽 칸에 열려야 함`);
+          const shown = await page.evaluate(() => { const list = document.querySelector('.inbox-list').getBoundingClientRect(), pane = document.querySelector('#inboxPane').getBoundingClientRect(), current = document.querySelector('#sbg [aria-current="true"]'); return { side: list.right <= pane.left + 1, current: current ? current.textContent : '', focus: document.activeElement.id }; });
+          assert.ok(shown.side, `${where}: 알림함은 왼쪽 목록 | 오른쪽 내용`);
+          assert.ok(shown.current.includes(title) && !shown.current.includes('읽지 않음'), `${where}: 연 공지는 목록에 표시되고 읽음으로 바뀌어야 함`);
+          assert.equal(shown.focus, 'inboxPane', `${where}: 초점은 내용 칸으로`);
+        }
+        checkScreen(await page.evaluate(measure), screen, `${where} 공지`);
+        await page.locator('#sclose').click();
+        await page.locator('.sheet').waitFor({ state: 'detached' });
+
+        // ② 출석: 수강증 화면
+        item = await bell('출석');
+        await item.click();
+        await page.locator('main#view[data-view="att"]').waitFor();
+        assert.equal(await page.locator('.sheet').count(), 0, `${where}: 출석 알림을 열면 알림함은 닫혀야 함`);
+
+        // ③ 문의 답변: 소식 화면의 그 문의
+        item = await bell('문의 답변');
+        await item.click();
+        await page.locator('main#view[data-view="ai"] #reply-screen_q1').waitFor();
+        const reply = await page.evaluate(() => { const el = document.getElementById('reply-screen_q1'), b = el.getBoundingClientRect(); return { focus: document.activeElement === el, visible: b.top >= 0 && b.top < window.innerHeight }; });
+        assert.ok(reply.focus && reply.visible, `${where}: 문의 답변 알림은 그 문의로 가야 함`);
+
+        // ④ 심화 결과: 과정 화면의 심화과정
+        item = await bell('심화');
+        await item.click();
+        await page.locator('main#view[data-view="sched"] [data-ssub="deep"][aria-pressed="true"]').waitFor();
+
+        // ⑤ 홈의 새 소식에서 눌러도 같은 자리로 간다
+        await tab(page, 'home');
+        await page.locator('[data-home-inbox]').filter({ hasText: '화면 시험용 문의' }).click();
+        await page.locator('main#view[data-view="ai"] #reply-screen_q1').waitFor();
+        assert.deepEqual(errors, [], '앱 오류');
+      } finally { await context.close(); }
+    }
   });
 
   // 최소 지원 환경(Android 7.0, Chrome 69 WebView)에는 globalThis가 없다. 그 이름 없이도 앱이 시작되어야 한다.

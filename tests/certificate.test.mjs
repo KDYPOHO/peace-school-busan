@@ -11,3 +11,13 @@ test('certificate issuer is always the official name', () => {
   assert.match(cert, /class="issuer"><img[^>]*>\$\{esc\(APP\.certIssuer\)\}/);
   assert.match(app, /<dt>발급<\/dt><dd>\$\{esc\(APP\.certIssuer\)\}<\/dd>/);
 });
+
+// 총괄 지시(2026-12-16): 수료증은 실제 상장 크기(A4 세로 210×297mm)로 인쇄, 진위 확인 QR 없음
+test('certificate prints at A4 portrait and carries no QR', () => {
+  const app = readFileSync(new URL('../www/js/app.js', import.meta.url), 'utf8');
+  const cert = app.slice(app.indexOf('function certHtml'), app.indexOf('function printCert'));
+  assert.doesNotMatch(cert, /qrSvg|cert-qr/);
+  const css = readFileSync(new URL('../www/css/shell.css', import.meta.url), 'utf8');
+  assert.match(css, /@page\{size:A4 portrait;margin:0\}/);
+  assert.match(css, /#printHost \.cert\{[^}]*width:210mm;height:297mm/);
+});

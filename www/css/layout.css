@@ -1,0 +1,126 @@
+/* ② 배치 층: 화면 틀과 화면 폭에 따른 자리 배치만 둔다.
+   색·모양은 app.css(③ 부품 층), 값은 ui.css(① 토큰 층).
+
+   화면 3단계 (분기점은 600px, 840px 두 개뿐이며 js/layout.js와 같은 숫자를 쓴다)
+   - 좁은 화면   600px 미만   : 하단 메뉴, 1열                (아래 "기본" 묶음)
+   - 중간 화면   600~839px    : 왼쪽 세로 메뉴, 2열           (@media (min-width:600px))
+   - 넓은 화면   840px 이상   : 왼쪽 펼침 메뉴, 본문 최대 1,200px (@media (min-width:840px))
+   휴대폰 배치가 기본이고, 넓은 화면 규칙은 그 위에 더하기만 한다.
+
+   오래된 Android WebView(Chrome 79 미만)는 max()를 모른다. 그래서 max()를 쓰는 선언 앞에는
+   항상 같은 속성의 단순한 값을 먼저 적는다(모르는 선언은 버려지고 앞의 값이 남는다). */
+
+/* ---------- 기본: 화면 틀 (좁은 화면 = 휴대폰) ---------- */
+html,body{height:100%}
+body{margin:0;padding:0;overflow:hidden;overscroll-behavior:none}
+.phone{width:100%;height:100vh;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden;position:relative}
+
+.top{position:relative;z-index:1;padding:14px 18px 12px;padding-top:calc(14px + env(safe-area-inset-top,0px));padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px))}
+
+main{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:var(--s3);position:relative;z-index:1;padding:var(--s4) var(--gutter) var(--s5);padding-left:max(var(--gutter),env(safe-area-inset-left,0px));padding-right:max(var(--gutter),env(safe-area-inset-right,0px))}
+main > *{flex-shrink:0}
+
+/* 메뉴: 좁은 화면에서는 아래쪽 가로 띠 (칸 수는 메뉴 개수만큼 저절로 나뉜다) */
+nav.tabs{position:relative;z-index:1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;margin:0 12px 10px;margin-bottom:calc(10px + env(safe-area-inset-bottom,0px));padding:6px 4px;border-radius:22px}
+nav.tabs .ind{bottom:4px;height:3px}
+
+/* 로그인·신청·승인 대기: 가운데에 놓되, 내용이 화면보다 길면 위에서부터 보이고 끝까지 내려볼 수 있게 한다 */
+.auth{flex:1;overflow:auto;position:relative;z-index:1;display:flex;flex-direction:column;gap:16px;padding:24px 20px;padding-top:calc(24px + env(safe-area-inset-top,0px));padding-bottom:calc(24px + env(safe-area-inset-bottom,0px));padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.auth > *{flex-shrink:0}
+/* 위아래 남는 자리를 보이지 않는 두 칸이 똑같이 나눠 갖는다(가운데 정렬). 남는 자리가 없으면 두 칸이 0이 되어
+   내용이 위에서부터 놓이고 끝까지 밀어 볼 수 있다. 음수 여백은 이 두 칸 때문에 생기는 간격(16px)을 지운다 */
+.auth::before,.auth::after{content:"";flex:1 0 0px}
+.auth::before{margin-bottom:-16px}
+.auth::after{margin-top:-16px}
+/* flex 간격을 모르는 오래된 WebView(js/compat.js가 표시)에서는 지울 간격이 없다 */
+.no-flexgap .auth::before,.no-flexgap .auth::after{margin:0}
+/* 수강 신청처럼 긴 양식은 위에서부터 */
+.auth.from-top::before{display:none}
+
+/* 출석 스캐너: 칸의 폭을 따르고 카메라 비율은 그대로 */
+#reader{width:100%;max-width:520px;margin:10px auto}
+
+/* 화면 위에 뜨는 것들 */
+.toast{position:fixed;left:50%;bottom:84px;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:20;max-width:calc(100% - 32px)}
+.sheet-bg{position:fixed;top:0;right:0;bottom:0;left:0;z-index:30;display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:420px;max-height:80vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px;padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+.offline{position:fixed;top:0;top:env(safe-area-inset-top,0px);left:50%;transform:translateX(-50%);z-index:50}
+.splash{position:fixed;top:0;right:0;bottom:0;left:0;z-index:40}
+.success{position:fixed;top:0;right:0;bottom:0;left:0;z-index:35}
+
+/* 아주 좁은 휴대폰(360px 이하) 보조 규칙: 빠른 메뉴를 두 칸씩 */
+@media (max-width:360px){
+  .quick{grid-template-columns:repeat(2,1fr)}
+}
+
+/* ---------- 중간 화면 (600px 이상): 왼쪽 세로 메뉴 + 2열 ---------- */
+@media (min-width:600px){
+  /* 틀: 머리줄(위, 전체 폭) / 메뉴(왼쪽) / 본문(오른쪽). 머리줄·메뉴의 왼쪽 끝과 머리줄·본문의 오른쪽 끝을 한 선에 맞춘다 */
+  .phone{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+
+  /* 머리줄: 한 줄로 (심벌 · 이름 · 시험 표시 · 화면 구분 · 알림함) */
+  .top{grid-column:1 / -1;grid-row:1;flex-direction:row;align-items:center;gap:0;padding-left:var(--gutter);padding-left:max(var(--gutter),env(safe-area-inset-left,0px));padding-right:var(--gutter);padding-right:max(var(--gutter),env(safe-area-inset-right,0px))}
+  .top-row{display:contents}
+  .top .mark{margin-right:10px}
+  .top .top-title{margin-right:10px}
+  .top .top-row > .pill{margin-right:10px}
+  .top .seg{order:1;flex:0 0 auto;width:220px;margin:0 10px 0 0}
+  .top .bell{order:2}
+
+  /* 메뉴: 왼쪽 세로 띠 (아이콘 + 짧은 이름). 화면이 낮으면 메뉴 안에서 위아래로 민다 */
+  nav.tabs{grid-column:1;grid-row:2;width:var(--rail-w);grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr);align-content:start;gap:2px;overflow-y:auto;margin:var(--s3) 0 var(--s3) var(--gutter);margin-left:max(var(--gutter),env(safe-area-inset-left,0px));margin-bottom:calc(var(--s3) + env(safe-area-inset-bottom,0px));padding:6px 5px}
+  nav.tabs{--tab-active:var(--brand-soft)}   /* 왼쪽 메뉴에서는 지금 화면의 단추에 옅은 바탕을 깐다 (모양은 app.css) */
+  nav.tabs button{min-height:52px;justify-content:center}
+  nav.tabs .ind{left:2px;bottom:auto;width:3px;height:28px}
+
+  /* 본문: 카드 2열. 강조 카드와 목록·표·대화가 든 카드는 한 줄 전체 */
+  main{grid-column:2;grid-row:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;grid-auto-rows:max-content;gap:var(--s4);padding:var(--s3) var(--gutter) var(--s5) var(--s3);padding-right:max(var(--gutter),env(safe-area-inset-right,0px));padding-bottom:calc(var(--s5) + env(safe-area-inset-bottom,0px))}
+  main > *{min-width:0}
+  main > .hero,main > :only-child,main > :last-child:nth-child(odd),main > .scan-card,main > .subseg,main > .quick{grid-column:1 / -1}
+  main > section:has(.list,.msg,.chat,form.composer,table,.cert,.kv){grid-column:1 / -1}
+  main[data-view="scan"] > .scan-card,
+  main[data-view="ai"] > .inquiry-card,
+  main[data-view="noti"] > section:nth-child(1){grid-column:1}
+  main[data-view="scan"] > .scan-recent,
+  main[data-view="ai"] > .inquiry-card + .inquiry-card,
+  main[data-view="noti"] > section:nth-child(2){grid-column:2}
+  main[data-view="scan"] > section:first-child,
+  main[data-view="noti"] > section:nth-child(3){grid-column:1 / -1}
+
+  /* 로그인·신청: 가운데 카드 (최대 520px). 밀림 막대는 화면 오른쪽 끝에 둔다 */
+  .auth{grid-column:1 / -1;grid-row:1 / -1;align-items:center}
+  .auth > *{width:100%;max-width:520px}
+  .auth > .btn{width:auto}
+
+  /* 아래에서 올라오던 창은 가운데 창으로 */
+  .sheet-bg{align-items:center;padding:var(--s5)}
+  .sheet{max-width:560px;border-radius:20px;padding-bottom:18px}
+  .toast{bottom:24px;bottom:calc(24px + env(safe-area-inset-bottom,0px))}
+}
+
+/* ---------- 넓은 화면 (840px 이상): 왼쪽 펼침 메뉴 + 본문 최대 1,200px ---------- */
+@media (min-width:840px){
+  /* 메뉴 + 본문을 담는 틀(--frame-max)을 가운데에 두고, 머리줄 내용도 같은 끝선에 맞춘다 */
+  .top{padding-left:var(--gutter-wide);padding-left:max(var(--gutter-wide),env(safe-area-inset-left,0px),calc((100vw - var(--frame-max)) / 2));padding-right:var(--gutter-wide);padding-right:max(var(--gutter-wide),env(safe-area-inset-right,0px),calc((100vw - var(--frame-max)) / 2))}
+
+  /* 메뉴: 아이콘 옆에 이름을 나란히 */
+  nav.tabs{width:var(--menu-w);gap:4px;padding:8px;border-radius:var(--r-lg);margin-top:var(--s4);margin-left:var(--gutter-wide);margin-left:max(var(--gutter-wide),env(safe-area-inset-left,0px),calc((100vw - var(--frame-max)) / 2))}
+  nav.tabs button{flex-direction:row;justify-content:flex-start;gap:0;min-height:48px;padding:0 12px;font-size:var(--t-md)}
+  nav.tabs button svg{margin-right:12px;flex:0 0 auto}
+  nav.tabs button.new-reply::after{top:9px;left:29px}
+  nav.tabs .ind{left:3px}
+
+  main{padding:var(--s4) var(--gutter-wide) var(--s5) var(--s4);padding-right:max(var(--gutter-wide),env(safe-area-inset-right,0px),calc((100vw - var(--frame-max)) / 2));padding-bottom:calc(var(--s5) + env(safe-area-inset-bottom,0px))}
+}
+
+/* ---------- 긴 글 화면 (처리방침·약관): 본문 최대 720px ---------- */
+body.doc{overflow:auto;max-width:calc(var(--read-max) + 2 * var(--gutter));margin:0 auto;padding:24px var(--gutter);padding-left:max(var(--gutter),env(safe-area-inset-left,0px));padding-right:max(var(--gutter),env(safe-area-inset-right,0px))}
+
+/* ---------- 인쇄: 수료증만 A4에 ---------- */
+#printHost{display:none}
+@media print{
+  body{overflow:visible;background:#fff}
+  body > *:not(#printHost){display:none}
+  #printHost{display:block}
+  #printHost .cert{box-shadow:none;margin:0 auto;max-width:180mm;font-size:13pt}
+}

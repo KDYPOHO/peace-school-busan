@@ -1,0 +1,151 @@
+// 반응형 구조(2.0.0) 기반 규칙 시험: 화면 단계 판정과 화면 규칙(CSS) 3층의 약속을 지키는지 본다.
+// 브라우저 없이 도는 시험이며, 실제 화면은 tests/responsive.screen.mjs가 8개 폭으로 확인한다.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { BREAKPOINTS, CONTENT_MAX, SIZES, sizeClass, watchSize } from "../www/js/layout.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = file => readFileSync(path.join(root, file), "utf8");
+const LAYERS = ["ui.css", "app.css", "layout.css"]; // ① 토큰 → ③ 부품 → ② 배치 순서로 불러온다
+const css = Object.fromEntries(LAYERS.map(name => [name, read("www/css/" + name)]));
+
+// 아주 작은 CSS 읽개: 주석을 지우고 규칙마다 { 선택자, 선언 목록, 감싼 @media }를 돌려준다
+function parse(text) {
+  const out = [];
+  const walk = (source, media) => {
+    let i = 0;
+    while (i < source.length) {
+      const open = source.indexOf("{", i);
+      if (open < 0) break;
+      const head = source.slice(i, open).trim();
+      let depth = 1, j = open + 1;
+      while (j < source.length && depth) { if (source[j] === "{") depth++; else if (source[j] === "}") depth--; j++; }
+      const body = source.slice(open + 1, j - 1);
+      if (/^@(media|supports)\b/.test(head)) walk(body, [...media, head.replace(/\s+/g, " ")]);
+      else if (head.startsWith("@")) out.push({ selector: head, media, decls: [], at: true });
+      else out.push({ selector: head.replace(/\s+/g, " "), media, decls: body.split(";").map(d => d.trim()).filter(Boolean).map(d => { const k = d.indexOf(":"); return [d.slice(0, k).trim(), d.slice(k + 1).trim()]; }) });
+      i = j;
+    }
+  };
+  walk(text.replace(/\/\*[\s\S]*?\*\//g, ""), []);
+  return out;
+}
+const rules = Object.fromEntries(LAYERS.map(name => [name, parse(css[name])]));
+const widthQueries = name => [...css[name].replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/\((min|max)-width\s*:\s*([\d.]+)px\)/g)].map(m => `${m[1]}-width:${m[2]}`);
+
+test("화면 단계 판정: 600px 미만은 좁은 화면, 600~839px는 중간 화면, 840px 이상은 넓은 화면", () => {
+  assert.deepEqual({ ...BREAKPOINTS }, { medium: 600, expanded: 840 });
+  assert.equal(CONTENT_MAX, 1200);
+  assert.deepEqual([...SIZES], ["compact", "medium", "expanded"]);
+  const cases = [[0, "compact"], [320, "compact"], [599, "compact"], [599.99, "compact"], [600, "medium"], [839, "medium"], [839.5, "medium"], [840, "expanded"], [1200, "expanded"], [3840, "expanded"]];
+  for (const [width, expected] of cases) assert.equal(sizeClass(width), expected, `${width}px`);
+  for (const odd of [undefined, null, NaN, "", "넓음", -5]) assert.equal(sizeClass(odd), "compact", String(odd));
+});
+
+test("화면 단계 판정: 계획(안)의 시험 화면 8개 폭", () => {
+  const screens = [[360, 800, "compact"], [390, 844, "compact"], [375, 667, "compact"], [375, 1024, "compact"], [744, 1133, "medium"], [820, 1180, "medium"], [1180, 820, "expanded"], [1440, 900, "expanded"]];
+  for (const [width, height, expected] of screens) assert.equal(sizeClass(width), expected, `${width}x${height}`);
+});
+
+test("화면 단계 판정: 단계가 바뀔 때만 알리고 <body data-size>에 적는다", () => {
+  let width = 390;
+  const listeners = [];
+  const win = {
+    document: { body: { dataset: {} } },
+    matchMedia: query => {
+      const min = Number(/min-width:(\d+)px/.exec(query)[1]);
+      return { get matches() { return width >= min; }, addEventListener: (type, fn) => { assert.equal(type, "change"); listeners.push(fn); } };
+    }
+  };
+  const changes = [];
+  const current = watchSize((next, previous) => changes.push([previous, next]), win);
+  assert.equal(win.document.body.dataset.size, "compact");
+  assert.equal(current(), "compact");
+  assert.deepEqual(changes, [], "처음 판정은 변경으로 알리지 않는다");
+  assert.equal(listeners.length, 2);
+
+  width = 744; listeners.forEach(fn => fn());          // 세로로 든 태블릿
+  assert.equal(win.document.body.dataset.size, "medium");
+  width = 760; listeners.forEach(fn => fn());          // 같은 단계 안의 크기 변화는 알리지 않는다
+  width = 1180;                                         // 가로로 돌림: 알림이 오기 전에 물어도 최신 값을 준다
+  assert.equal(current(), "expanded");
+  listeners.forEach(fn => fn());
+  width = 375; listeners.forEach(fn => fn());          // 창 나누기로 다시 좁아짐
+  assert.deepEqual(changes, [["compact", "medium"], ["medium", "expanded"], ["expanded", "compact"]]);
+  assert.equal(win.document.body.dataset.size, "compact");
+});
+
+test("화면 규칙 3층: 파일은 토큰(ui)·부품(app)·배치(layout) 셋이고 모든 화면이 이 순서로 불러온다", () => {
+  assert.deepEqual(readdirSync(path.join(root, "www/css")).sort(), [...LAYERS].sort());
+  for (const page of ["www/index.html", "www/privacy.html", "www/terms.html"]) {
+    const linked = [...read(page).matchAll(/href="css\/([\w.-]+)"/g)].map(m => m[1]);
+    assert.deepEqual(linked, LAYERS, page);
+  }
+  const shell = /const SHELL = (\[.*?\]);/s.exec(read("www/sw.js"))[1];
+  assert.deepEqual(JSON.parse(shell).filter(file => file.startsWith("css/")), LAYERS.map(name => "css/" + name), "오프라인 보관 목록");
+});
+
+test("화면 규칙 3층: !important는 0개", () => {
+  for (const name of LAYERS) assert.equal((css[name].match(/!\s*important/g) || []).length, 0, name);
+});
+
+test("화면 규칙 3층: 화면 폭 분기는 배치 층에만 있고 600px·840px 두 개다", () => {
+  assert.deepEqual(widthQueries("ui.css"), [], "토큰 층에는 화면 폭 분기가 없다");
+  assert.deepEqual(widthQueries("app.css"), [], "부품 층에는 화면 폭 분기가 없다");
+  // 360px 이하 보조 규칙(빠른 메뉴 두 칸) 하나만 예외로 둔다
+  assert.deepEqual(widthQueries("layout.css"), ["max-width:360", `min-width:${BREAKPOINTS.medium}`, `min-width:${BREAKPOINTS.expanded}`]);
+  const token = name => new RegExp(`--${name}\\s*:\\s*([^;]+);`).exec(css["ui.css"])[1].trim();
+  assert.equal(token("bp-medium"), BREAKPOINTS.medium + "px");
+  assert.equal(token("bp-expanded"), BREAKPOINTS.expanded + "px");
+  assert.equal(token("content-max"), CONTENT_MAX + "px");
+});
+
+test("화면 규칙 3층: 토큰 층은 값만, 배치 층은 색·글자 모양을 정하지 않는다", () => {
+  for (const rule of rules["ui.css"]) {
+    if (rule.at) continue;
+    assert.match(rule.selector, /^:root/, `토큰 층의 선택자: ${rule.selector}`);
+    for (const [prop] of rule.decls) assert.ok(prop.startsWith("--") || prop === "color-scheme", `토큰 층의 속성: ${prop}`);
+  }
+  const look = /^(color|background(-color|-image)?|font(-family|-weight|-style)?|box-shadow|text-shadow|border(-color)?|(-webkit-)?backdrop-filter|filter|opacity)$/;
+  for (const rule of rules["layout.css"]) {
+    if (rule.media.some(m => m.includes("print"))) continue; // 인쇄용 흰 바탕은 예외
+    for (const [prop, value] of rule.decls) assert.ok(!look.test(prop), `배치 층의 모양 속성: ${rule.selector} { ${prop}:${value} }`);
+  }
+});
+
+test("오래된 WebView 대비: 토큰에는 max()·min()·clamp()를 넣지 않고, 배치 층의 max()에는 앞선 단순 값이 있다", () => {
+  for (const rule of rules["ui.css"]) for (const [prop, value] of rule.decls) assert.ok(!/\b(max|min|clamp)\(/.test(value), `${prop}: ${value}`);
+  for (const rule of rules["layout.css"]) {
+    rule.decls.forEach(([prop, value], index) => {
+      if (!/\b(max|min|clamp)\(/.test(value)) return;
+      const plain = rule.decls.slice(0, index).some(([p, v]) => !/\b(max|min|clamp)\(/.test(v) && (p === prop || prop.startsWith(p + "-")));
+      assert.ok(plain, `${rule.selector} { ${prop}:${value} } 앞에 단순 값 선언이 없음`);
+    });
+  }
+});
+
+test("움직임 줄이기: 움직임(animation·transition)은 '움직임 허용' 묶음 안에서만 선언한다", () => {
+  for (const name of LAYERS) {
+    for (const rule of rules[name]) {
+      const allowed = rule.media.some(m => /prefers-reduced-motion:\s*no-preference/.test(m));
+      for (const [prop, value] of rule.decls) {
+        if (!/^(animation|transition)(-|$)/.test(prop) || allowed) continue;
+        assert.ok(/^(none|0s)$/.test(value), `${name}: ${rule.selector} { ${prop}:${value} }`);
+      }
+    }
+  }
+});
+
+test("공식 로고: 화면 규칙이 심벌·시그니처를 돌리거나 기울이거나 그림자·필터·움직임을 주지 않는다", () => {
+  const logo = /symbol|signature|emblem|logo|seal|\.mark\b|\.tile\b/i;
+  const banned = /^(transform|rotate|skew|filter|animation|transition|box-shadow|perspective)(-|$)/;
+  for (const name of LAYERS) {
+    for (const rule of rules[name]) {
+      if (rule.at || !rule.selector.split(",").some(sel => logo.test(sel.trim().split(/\s+/).pop()))) continue;
+      for (const [prop, value] of rule.decls) assert.ok(!banned.test(prop) || value === "none", `${name}: ${rule.selector} { ${prop}:${value} }`);
+    }
+  }
+});

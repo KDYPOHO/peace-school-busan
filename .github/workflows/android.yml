@@ -40,6 +40,20 @@ jobs:
           npx playwright install --with-deps chromium webkit
           PSB_BUILD_MODE=development npm run build:web
           npm run test:browser
+      - name: 8개 화면 폭 반응형 배치 검사 (Chromium·WebKit)
+        timeout-minutes: 10
+        env:
+          PSB_SHOTS: ${{ runner.temp }}/responsive-screens
+        run: |
+          PSB_BUILD_MODE=development npm run build:web
+          npm run test:responsive
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: responsive-screens
+          path: ${{ runner.temp }}/responsive-screens
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Firebase 설정을 포함한 공통 자산 생성
         env:
           PSB_BUILD_MODE: ${{ github.ref == 'refs/heads/main' && 'production' || (vars.PSB_STAGING_PROJECT_ID && 'staging' || 'development') }}

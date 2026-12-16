@@ -13,7 +13,8 @@ const TERMS = ["제22기", "제21기"];
 const memberLabel = u => !u || !u.memberType ? "-" : u.memberType !== "자문위원" ? u.memberType : u.memberVerified === "verified" ? ("자문위원 " + (u.memberTerm || "") + " · 인증됨").replace("  ", " ") : u.memberVerified === "rejected" ? "자문위원 · 인증 반려" : "자문위원 · 인증 대기";
 const isPendingMember = u => u.memberType === "자문위원" && u.memberVerified !== "verified" && u.memberVerified !== "rejected";
 const memberFields = (d, px) => d.memberType !== "자문위원" ? "" : `<div class="row" style="gap:8px"><label class="f" style="flex:1">자문위원 기수<select id="${px}Term">${TERMS.map(t => `<option ${d.memberTerm === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label class="f" style="flex:1.4">위촉 번호 (선택)<input id="${px}MemNo" maxlength="20" value="${esc(d.memberNo || "")}" placeholder="위촉장 번호"></label></div><p class="small muted" style="margin:-4px 0 4px">자문위원은 운영진이 명단과 대조해 인증한 뒤 '인증됨'으로 표시돼요. 그전까지는 '인증 대기'예요.</p>`;
-import { initCompat } from "./compat.js";
+import { initCompat, refreshCompat } from "./compat.js";
+import { watchSize } from "./layout.js";
 import { initI18n, langChips, toHelperQuery, currentLang } from "./i18n.js";
 import { privacyHtml, termsHtml, permissionsHtml, consentTable, CONSENT_REQUIRED, CONSENT_OPTIONAL, CONSENT_PHOTO } from "./legal.js";
 
@@ -95,7 +96,7 @@ function confirmSheet(title, body, okLabel, danger) {
 /* ───────── 날짜 (한국 시간 기준) ───────── */
 const DOW = ["일", "월", "화", "수", "목", "금", "토"];
 // 참가자 신청서가 없는 운영진·심사위원 계정은 '내 정보' 탭이 없으므로 운영 화면에 로그아웃을 둠
-const consoleOutCard = () => S.profile ? "" : `<section class="card"><div class="row between"><span class="small muted">${esc(S.user?.email || "")}</span><button class="btn ghost mini" type="button" data-console-out>로그아웃</button></div></section>`;
+const consoleOutCard = () => S.profile ? "" : `<section class="card"><div class="row between"><span class="small muted shrink">${esc(S.user?.email || "")}</span><button class="btn ghost mini" type="button" data-console-out>로그아웃</button></div></section>`;
 document.addEventListener("click", async e => {
   if (!e.target.closest?.("[data-console-out]")) return;
   if (await confirmSheet("로그아웃할까요?", B.seeded ? "시연 첫 화면으로 돌아가요." : "다시 들어오려면 이메일과 비밀번호가 필요해요.", "로그아웃")) B.signOut();
@@ -220,7 +221,6 @@ function render(anim) {
   const tabs = tabList(); if (!tabs.some(([k]) => k === S.tab[S.role])) S.tab[S.role] = tabs[0][0];
   const cur = S.tab[S.role], vk = viewKey();
   const nav = $("#tabs");
-  nav.style.gridTemplateColumns = `repeat(${tabs.length},1fr)`;
   nav.innerHTML = '<span class="ind"></span>' + tabs.map(([k, l, i]) => `<button data-tab="${k}" ${k === cur ? 'aria-current="page"' : ""}>${ic(i)}<span>${l}</span></button>`).join("");
   const v = $("#view");
   v.dataset.view = cur;
@@ -269,12 +269,18 @@ document.addEventListener("click", e => {
   const b = e.target.closest("[data-tab]"); if (b) go(b.dataset.tab);
   const g = e.target.closest("[data-go]"); if (g) go(g.dataset.go);
 });
+// 메뉴의 현재 위치 표시: 하단 메뉴에서는 단추 아래 가로 줄, 왼쪽 메뉴(중간·넓은 화면)에서는 단추 옆 세로 줄
 function placeInd() {
   const ind = $("nav.tabs .ind"), a = $('nav.tabs [aria-current="page"]'); if (!ind || !a) return;
-  const w = 28, x = a.offsetLeft + a.offsetWidth / 2 - w / 2;
-  if (lastInd !== null) { ind.style.transition = "none"; ind.style.left = lastInd + "px"; ind.style.width = w + "px"; void ind.offsetWidth; ind.style.transition = ""; }
-  ind.style.left = x + "px"; ind.style.width = w + "px"; lastInd = x;
+  const side = screenSize() !== "compact", len = 28;
+  const at = side ? a.offsetTop + a.offsetHeight / 2 - len / 2 : a.offsetLeft + a.offsetWidth / 2 - len / 2;
+  const [pos, size, pos2, size2] = side ? ["top", "height", "left", "width"] : ["left", "width", "top", "height"];
+  ind.style[pos2] = ""; ind.style[size2] = "";
+  if (lastInd !== null) { ind.style.transition = "none"; ind.style[pos] = lastInd + "px"; ind.style[size] = len + "px"; void ind.offsetWidth; ind.style.transition = ""; }
+  ind.style[pos] = at + "px"; ind.style[size] = len + "px"; lastInd = at;
 }
+// 화면 단계(좁은·중간·넓은 화면)는 <body data-size>에 적히고, 회전·창 크기 변경으로 단계가 바뀌면 다시 맞춘다
+const screenSize = watchSize(() => { refreshCompat(); lastInd = null; placeInd(); });
 window.addEventListener("resize", () => { lastInd = null; placeInd(); });
 function animateIn(root) {
   root.querySelectorAll(".bar i").forEach(i => { const w = i.style.width; i.style.transition = "none"; i.style.width = "0%"; void i.offsetWidth; i.style.transition = ""; requestAnimationFrame(() => (i.style.width = w)); });
@@ -495,7 +501,7 @@ function renderApprovalPending() {
 
 /* ───────── 수강 신청 (3단계) ───────── */
 function renderOnboard() {
-  $("#root").innerHTML = `<div class="auth" style="justify-content:flex-start">
+  $("#root").innerHTML = `<div class="auth from-top">
     <div class="logo"><div class="tile"><img src="img/symbol.png" alt=""></div><b>수강 신청</b><span>${esc(APP.year)} ${esc(APP.cohortName)} 기본과정</span></div>
     <div id="view" style="display:flex;flex-direction:column;gap:14px">${onboardCard()}</div>
     <button class="btn ghost mini" id="obJudge" style="align-self:center">심사위원 초대 코드가 있어요</button>

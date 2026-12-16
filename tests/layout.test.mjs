@@ -136,6 +136,43 @@ test("오래된 WebView 대비: 앱 코드는 Chrome 69에 없는 globalThis를 
   }
 });
 
+test("오래된 WebView 대비: 앱 코드는 Chrome 69 뒤에 생긴 함수를 쓰지 않는다", () => {
+  // 문법(?., ??, ||= 등)은 묶음이 낮춰 주지만, 뒤에 생긴 함수는 그 자리에서 오류가 난다. [쓰면 안 되는 것, 생긴 Chrome 판, 대신 쓸 것]
+  const NEWER = [
+    [/\bObject\.fromEntries\b/, 73, "배열.reduce로 객체 만들기"],
+    [/\bqueueMicrotask\b/, 71, "Promise.resolve().then(...)"],
+    [/\.matchAll\(/, 73, "정규식.exec 반복"],
+    [/\bPromise\.(allSettled|any)\b/, 76, "Promise.all과 개별 catch"],
+    [/\.replaceAll\(/, 85, "split(...).join(...) 또는 /.../g"],
+    [/\.replaceChildren\(/, 86, "innerHTML 또는 removeChild 반복"],
+    [/\.at\(/, 92, "배열[배열.length - 1]"],
+    [/\bObject\.hasOwn\b/, 93, "Object.prototype.hasOwnProperty.call"],
+    [/\.(findLast|findLastIndex)\(/, 97, "뒤에서부터 도는 for"],
+    [/\bstructuredClone\b/, 98, "JSON.parse(JSON.stringify(...))"],
+    [/\.(toSorted|toReversed|toSpliced)\(/, 110, "[...배열].sort() 등"],
+    [/\bcrypto\.randomUUID\b/, 92, "crypto.getRandomValues"],
+    [/\bIntl\.(RelativeTimeFormat|ListFormat|DisplayNames|Segmenter)\b/, 71, "직접 만든 문구"],
+    [/\b(WeakRef|AggregateError)\b/, 84, "쓰지 않기"],
+    [/\bAbortSignal\.timeout\b/, 103, "AbortController와 setTimeout"]
+  ];
+  for (const file of readdirSync(path.join(root, "www/js")).filter(name => name.endsWith(".js"))) {
+    const code = read("www/js/" + file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+    for (const [pattern, since, instead] of NEWER) {
+      const hit = pattern.exec(code);
+      assert.equal(hit, null, `www/js/${file}: ${hit && hit[0]} 는 Chrome ${since}부터 있다 → ${instead}`);
+    }
+  }
+});
+
+test("출석 스캐너: 카메라 화면은 폭만 정하고 높이는 정하지 않는다 (카메라 비율 유지)", () => {
+  // 계획(안) 5장: 넓은 화면에서도 스캐너는 카메라 비율을 지킨다. 높이나 비율을 정하면 화면이 찌그러지거나 잘린다.
+  const video = LAYERS.flatMap(name => rules[name]).filter(rule => /#reader\b.*\bvideo\b/.test(rule.selector));
+  assert.ok(video.length > 0, "#reader video 규칙이 있어야 함");
+  for (const rule of video) {
+    for (const [prop] of rule.decls) assert.ok(!/^((min-|max-)?height|aspect-ratio|object-fit|transform)$/.test(prop), `${rule.selector} { ${prop} } 는 카메라 비율을 바꿀 수 있다`);
+  }
+});
+
 test("움직임 줄이기: 움직임(animation·transition)은 '움직임 허용' 묶음 안에서만 선언한다", () => {
   for (const name of LAYERS) {
     for (const rule of rules[name]) {

@@ -1,7 +1,7 @@
 import qrcode from "qrcode-generator";
 // 한반도 평화학교 앱 (참가자 + 운영진)
 import { APP, LECTURES, VENUE, PASS_COUNT, ONSITE_CAP, DEEP, TEAMS, CRITERIA, REGIONS, DEEP_STATUS, AWARDS, AWARD_NOTE, PRELIM_GROUPS, FINALISTS_PER_GROUP, LECTURE_FLOW, LECTURE_BRING, LECTURER_NOTE, SURVEY_QUESTIONS, SURVEY_SCALE, RETENTION_UNTIL, ROLLCALLS, ROOM_MAX, JUDGE_INVITE_DAYS } from "./config.js";
-import { prelimResult, finalResult, awardBoard, prizeTotal, prizeLabel } from "./awards.js";
+import { prelimResult, finalResult, awardBoard, prizeTotal, prizeLabel, teamCriteria } from "./awards.js";
 import { createBackend, isApprovedProfile, isNative, newRequestId, STAFF_ROLES } from "./backend.js";
 import { countedLectures, deepDeadlineLabel, lectureWindow, onlineOpenAt, scheduledLectures } from "./course.js";
 import { faqAnswer, FAQ_CHIPS } from "./faq.js";
@@ -111,7 +111,7 @@ function confirmSheet(title, body, okLabel, danger) {
 /* ───────── 날짜 (한국 시간 기준) ───────── */
 const DOW = ["일", "월", "화", "수", "목", "금", "토"];
 // 참가자 신청서가 없는 운영진·심사위원 계정은 '내 정보' 탭이 없으므로 운영 화면에 로그아웃을 둠
-const consoleOutCard = () => S.profile ? "" : `<section class="card"><div class="row between"><span class="small muted shrink">${esc(S.user?.email || "")}</span><button class="btn ghost mini" type="button" data-console-out>로그아웃</button></div></section>`;
+const consoleOutCard = () => S.profile ? "" : `<section class="card console-out"><div class="row between"><span class="small muted shrink">${esc(S.user?.email || "")}</span><button class="btn ghost mini" type="button" data-console-out>로그아웃</button></div></section>`;
 document.addEventListener("click", async e => {
   if (!e.target.closest?.("[data-console-out]")) return;
   if (await confirmSheet("로그아웃할까요?", B.seeded ? "시연 첫 화면으로 돌아가요." : "다시 들어오려면 이메일과 비밀번호가 필요해요.", "로그아웃")) B.signOut();
@@ -355,6 +355,7 @@ const LAYOUTS = {
   me: () => (xwide() ? "x" : ""),       // 넓은 화면: 왼쪽에 묶음 메뉴
   people: () => tier,                   // 카드 목록 → 목록 | 상세 → 표 | 상세
   noti: () => (wide() ? "w" : ""),      // 문의 목록 | 문의 내용·답변
+  deepops: () => (xwide() ? "x" : ""),  // 넓은 화면: 팀 편성·방 배정을 표로
   judge: () => tier,                    // 팀 고르기 → 팀 목록 | 채점표 → 팀 목록 | 채점표 | 순위
   staffs: () => tier                    // 수료증 발급 대장: 요약 → 표 → 표 | 미리보기
 };
@@ -365,15 +366,21 @@ const peopleSub = () => S.peopleSub || (S.pendingApprovals.length ? "approvals" 
 function splitKind() {
   if (S.role === "p") return !S.profile ? "" : S.tab.p === "sched" && (S.schedSub || "basic") === "basic" ? "lec" : S.tab.p === "ai" ? "notice" : "";
   const k = viewKey();
-  return k === "people" && peopleSub() === "list" ? "user" : k === "noti" ? "q" : k === "staffs" ? "cert" : "";
+  return k === "people" && peopleSub() === "list" ? "user" : k === "noti" ? "q" : k === "staffs" && xwide() ? "cert" : "";
 }
 // 상세 칸(--pane-h)과 머리글 고정 표(--table-h)의 높이를 본문 높이에 맞춘다.
 // 처음 자리에서 화면 아래로 넘치지 않게 하고, 화면이 낮아 그럴 수 없으면 PANE_MIN까지만 줄인다(그때는 본문을 밀어서 본다).
 const PANE_MIN = 360;
+// 본문 칸이 이 폭(px) 이상일 때만 3열 배치를 쓴다. 넓은 화면 단계(840px 이상)라도 창이 좁으면(약 1,100px 미만) 중간 화면처럼 2열로 놓는다.
+// 화면 규칙(css/layout.css)은 <main data-roomy> 표시를 보고 3열 배치를 고른다.
+const ROOMY = 820;
 function fitPanes() {
   const v = $("#view");
   if (!v || v.tagName !== "MAIN") return;
-  const style = getComputedStyle(v), padTop = parseFloat(style.paddingTop) || 0, padBottom = parseFloat(style.paddingBottom) || 0;
+  let style = getComputedStyle(v);
+  const roomy = v.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0) >= ROOMY;
+  if (roomy !== v.hasAttribute("data-roomy")) { if (roomy) v.setAttribute("data-roomy", ""); else v.removeAttribute("data-roomy"); style = getComputedStyle(v); }
+  const padTop = parseFloat(style.paddingTop) || 0, padBottom = parseFloat(style.paddingBottom) || 0;
   const frame = v.getBoundingClientRect(), room = v.clientHeight - padTop - padBottom;
   const fit = (name, el, stuck) => {
     if (!el) return;
@@ -402,7 +409,8 @@ const PICKABLE = {
   lec: id => S.lectures.some(l => l.n === id),
   notice: id => visibleNotices().some(n => n.id === id),
   user: id => S.users.some(u => u.uid === id),
-  q: id => helpQuestions().some(q => q.id === id)
+  q: id => helpQuestions().some(q => q.id === id),
+  cert: id => S.users.some(u => u.uid === id)
 };
 const chosen = kind => (S.picked[kind] && S.sel[kind] != null && PICKABLE[kind] && PICKABLE[kind](S.sel[kind]) ? S.sel[kind] : null);
 // 소통 화면에서 지금 보는 갈래(답변 대기 / 답변 완료)의 문의
@@ -563,7 +571,7 @@ function qrSvg(text) {
 }
 // 민주평통 심벌: CI 원본(투명 PNG) 그대로, 배지·테두리·그림자·움직임 없음
 const coin = () => `<img class="seal" src="img/symbol.png" alt="" aria-hidden="true">`;
-const archiveCard = () => `<section class="card"><a class="arch" href="${APP.archiveUrl}" target="_blank" rel="noopener noreferrer"><span class="cube"><i>청</i></span><span style="min-width:0"><span class="eyebrow">민주평통 청년운영위원회</span><b style="display:block;font-size:1rem">청년아카이브 바로가기</b><span class="small muted">행사 기록, 토론, 멤버 활동을 한곳에서 볼 수 있어요</span></span><span class="go" aria-hidden="true">›</span></a></section>`;
+const archiveCard = () => `<section class="card" data-sec="archive"><a class="arch" href="${APP.archiveUrl}" target="_blank" rel="noopener noreferrer"><span class="cube"><i>청</i></span><span style="min-width:0"><span class="eyebrow">민주평통 청년운영위원회</span><b style="display:block;font-size:1rem">청년아카이브 바로가기</b><span class="small muted">행사 기록, 토론, 멤버 활동을 한곳에서 볼 수 있어요</span></span><span class="go" aria-hidden="true">›</span></a></section>`;
 
 /* ───────── 공지 ───────── */
 function visibleNotices() {
@@ -593,6 +601,8 @@ async function readInboxItem(item) {
     if (S.user?.uid === uid) toast("읽음 상태를 저장하지 못했어요. 연결 후 다시 열어 주세요.");
   }
 }
+// 홈의 새 소식에 보여 줄 알림: 넓은 화면은 오른쪽 세로 칸이 길어 5건까지, 그 밖에는 1.9.0과 같이 2건
+const homeItems = () => inboxItems().slice(0, xwide() ? 5 : 2);
 // 공지 내용 (창과 상세 칸이 같이 쓴다)
 const noticeBody = item => `<h2><span data-noi18n>${esc(item.title)}</span></h2><p class="small muted">${fmtTime(item.at)}</p><p class="inquiry-text" data-noi18n>${esc(item.body)}</p>`;
 function noticeSheet(item) { sheet(noticeBody(item), null, { kind: "notice", id: item.id }); }
@@ -1000,6 +1010,8 @@ function askOnlineCode(n) {
   });
 }
 
+// '나' 화면의 묶음 (넓은 화면의 왼쪽 메뉴 순서)
+const ME_SECTIONS = [["profile", "내 정보"], ["cert", "수료증"], ["settings", "설정"], ["legal", "개인정보와 약관"], ["archive", "청년아카이브"], ["app", "앱 정보"], ["account", "계정"]];
 const VIEWS = {
   home() {
     const att = myAttended(), c = att.length, need = Math.max(0, PASS_COUNT - c), rem = remainingFor(att);
@@ -1009,11 +1021,12 @@ const VIEWS = {
     const l = tl || nextLecture();
     const online = S.profile.mode === "online";
     const done = l && att.includes(l.n);
-    const items = inboxItems().slice(0, 2);
+    const items = homeItems();
     const reach = c + rem >= PASS_COUNT;
     const unreadReply = S.myQs.some(q => q.answer && !S.reads.has("q_" + q.id));
     const passPill = c >= PASS_COUNT ? `<span class="pill p-ok">${ic("check")}수료 요건 충족</span>` : reach ? `<span class="pill p-warn">${need}강 더 필요</span>` : '<span class="pill p-bad">이번 기수 수료 어려움</span>';
-    return `
+    const survey = pendingSurvey();
+    const hero = `
     <section class="card hero has-coin">${coin()}
       ${l ? `<div class="eyebrow">${l.date === todayStr() ? "오늘" : active ? "출석 가능" : "다음 강의"} · 기본과정 ${l.n}강${l.tag ? " · " + l.tag : ""}</div>${lectureCard(l)}
       <p class="course-mode">${online ? "온라인 참여" : "현장 참여"} · ${done ? "출석 완료" : tl ? "출석 기록 없음" : "출석 예정"}</p>
@@ -1023,25 +1036,33 @@ const VIEWS = {
         <button class="btn ghost" data-lec="${l.n}">강의 안내</button></div>
       <p id="onlineStatus" class="small" role="status" ${S.onlineStatus ? "" : "hidden"}>${esc(S.onlineStatus || "")}</p>`
         : `<div class="eyebrow">기본과정 종료</div><h2>${esc(S.profile.name)}님, 수고 많으셨어요</h2><p>${c >= PASS_COUNT ? "수료증은 '나' 탭에서 볼 수 있어요." : "다음 기수에서 다시 만나요."}</p>`}
-    </section>
-    <section class="card">
+    </section>`;
+    const progress = `
+    <section class="card home-progress${survey ? "" : " solo"}">
       ${cardH("수료까지", passPill)}
       <div class="progress-line"><div class="bar"><i style="width:${c / LECTURES.length * 100}%"></i></div><b>${c}<span class="small muted"> / ${LECTURES.length}강</span></b></div>
       <p class="small muted" style="margin:8px 0 0">${LECTURES.length}강 중 ${PASS_COUNT}강 이상 출석하면 수료예요. 남은 강의 ${rem}회${c < PASS_COUNT && reach && rem === need ? " · 남은 강의를 모두 들어야 해요" : ""}.</p>
-    </section>
-    ${pendingSurvey() ? `<section class="card">${cardH(`${pendingSurvey()}강 만족도 조사`, '<span class="pill p-warn">1분</span>')}<p class="small muted" style="margin:0 0 10px">들은 강의는 어땠나요? 다음 강의를 다듬는 데 쓰여요.</p><button class="btn ghost block" type="button" id="homeSurvey">응답하기</button></section>` : ""}
+    </section>`;
+    const surveyCard = `
+    ${survey ? `<section class="card home-survey">${cardH(`${survey}강 만족도 조사`, '<span class="pill p-warn">1분</span>')}<p class="small muted" style="margin:0 0 10px">들은 강의는 어땠나요? 다음 강의를 다듬는 데 쓰여요.</p><button class="btn ghost block" type="button" id="homeSurvey">응답하기</button></section>` : ""}`;
+    const quick = `
     <nav class="quick" aria-label="바로가기">
       <button type="button" data-quick="att">${ic("qr")}수강증</button>
       <button type="button" data-quick="sched">${ic("cal")}전체 일정</button>
       <button type="button" data-quick="ai"><span class="${unreadReply ? "badge" : ""}">${ic("chat")}</span>문의</button>
       <button type="button" data-quick="me">${ic("cert")}수료증</button>
-    </nav>
+    </nav>`;
+    const news = `
     <section class="card news">
       ${cardH("새 소식", '<button class="more" type="button" id="allNoti">알림함' + ic("chev") + "</button>")}
       ${items.length ? `<div class="list">${items.map((item, i) => `<button type="button" class="li" data-home-inbox="${i}"><div class="dot">${ic(item.type === "공지" ? "send" : item.type === "출석" ? "check" : "chat", 16)}</div><div class="body"><div class="small k"><span data-noi18n>${esc(item.title)}</span>${S.reads.has(item.key) ? "" : '<span class="unread" aria-label="읽지 않음"></span>'}</div><div class="small muted">${item.type} · ${fmtTime(item.at)}</div></div>${chev()}</button>`).join("")}</div>` : empty("bell", "아직 소식이 없어요", "새 공지나 답변이 오면 여기와 종 모양에 표시돼요.")}
-    </section>
+    </section>`;
+    const rest = `
     ${S.profile.privacyVersion !== APP.privacyVersion || S.profile.termsVersion !== APP.termsVersion ? `<section class="card">${cardH("처리방침·약관이 바뀌었어요", '<span class="pill p-warn">확인 필요</span>')}<p class="small muted" style="margin:0 0 10px">바뀐 내용을 확인해 주세요. 동의하지 않으면 '나' 탭에서 탈퇴할 수 있어요.</p><div class="row wrap" style="gap:8px"><button class="btn ghost mini" id="vPv">처리방침</button><button class="btn ghost mini" id="vTm">이용약관</button><button class="btn mini" id="vOk">확인했어요</button></div></section>` : ""}
     ${deepCard()}`;
+    // 좁은·중간 화면은 1.9.0과 같은 순서. 넓은 화면은 3열: 오늘 강의(2칸) | 수료까지, 그 아래 왼쪽 묶음(2칸) | 새 소식(오른쪽 세로 칸)
+    if (!xwide()) return hero + progress + surveyCard + quick + news + rest;
+    return `${hero}${progress}<div class="home-main">${surveyCard}${quick}${rest}</div>${news}`;
   },
   sched() {
     const att = myAttended();
@@ -1062,7 +1083,7 @@ const VIEWS = {
     ${sub === "basic" ? (two ? split("lec", basic, "강의 안내", cur ? lecturePane(cur) : "") : basic) : `<section class="card">
       ${cardH(esc(DEEP.title), `<span class="pill p-gold">정원 ${DEEP.cap}명 · ${DEEP.teams}팀</span>`)}
       <p class="lead">${esc(DEEP.dates)}</p>
-      <ol class="timeline">${DEEP.days.map(d => `<li><b>${esc(d.d)}</b><ul class="small muted" style="margin:4px 0 0;padding-left:1.1em">${d.items.map(i => `<li style="padding:0;list-style:disc">${esc(i)}</li>`).join("")}</ul></li>`).join("")}</ol>
+      <ol class="timeline${wide() ? " days" : ""}">${DEEP.days.map(d => `<li><b>${esc(d.d)}</b><ul class="small muted" style="margin:4px 0 0;padding-left:1.1em">${d.items.map(i => `<li style="padding:0;list-style:disc">${esc(i)}</li>`).join("")}</ul></li>`).join("")}</ol>
     </section>
     ${deepCard()}`}`;
   },
@@ -1071,7 +1092,7 @@ const VIEWS = {
     const done = tl && att.includes(tl.n);
     const open = onlineOpen(tl);
     return `
-    <section class="card" style="text-align:center">
+    <section class="card att-pass" style="text-align:center">
       <div class="eyebrow">${tl ? `${tl.n}강 현장 출석 · 개인 QR` : "개인 QR 수강증"}</div>
       <h2 style="margin:6px 0 2px"><span data-noi18n>${esc(p.name)}</span></h2>
       <div class="small muted">수강번호 ${esc(p.no)}</div>
@@ -1080,13 +1101,13 @@ const VIEWS = {
       <p class="small muted" style="margin:12px 0">입구에서 운영진에게 이 QR을 보여 주세요. 찍는 순간 출석이 기록돼요. 화면을 밝게 하면 더 잘 찍혀요. 인터넷이 없어도 QR은 보여요.</p>
       ${done ? `<span class="pill p-ok" style="font-size:.85rem;padding:6px 12px">${ic("check")}오늘 출석 완료</span>` : ""}
     </section>
-    <section class="card">
+    <section class="card att-stamps">
       ${cardH("출석 도장", `<span class="pill ${att.length >= PASS_COUNT ? "p-ok" : "p-mute"} num">${att.length} / ${LECTURES.length}</span>`)}
       <div class="stamps-wrap"><div class="stamps">${S.lectures.map(l => { const a = att.includes(l.n), st = lectureState(l); return `<div class="stamp ${a ? "done" : st === "today" ? "now" : st === "past" ? "miss" : ""}" role="img" aria-label="${l.n}강 ${a ? "출석" : st === "past" ? "결석" : st === "today" ? "오늘" : "예정"}">${a ? '<img src="img/symbol.png" alt="">' : l.n}<small>${fmtDate(l.date).replace(/^\d+\. /, "").replace(/\(.\)$/, "")}</small></div>`; }).join("")}</div></div>
       <p class="small muted" style="margin:0">${att.length >= PASS_COUNT ? "수료 요건을 채웠어요." : `수료까지 ${PASS_COUNT - att.length}강 남았어요.`}</p>
       <button class="btn ghost block" style="margin-top:12px" id="attendanceHelp" type="button">출석 문의하기</button>
     </section>
-    <section class="card">
+    <section class="card att-online">
       <h2>온라인으로 듣는 경우</h2>
       <p class="small muted" style="margin:0 0 10px">강의 당일 ${tl ? `시작(${tl.start}) 30분 전부터 종료 1시간 뒤까지` : "시작 30분 전부터"} 아래 버튼을 누르면 온라인 출석이 기록돼요. 운영진이 중계 화면에 확인 코드를 띄우면 그 4자리를 함께 입력해요.</p>
       <button class="btn ghost block" id="onlineBtn" ${done || !open || S.onlineSending ? "disabled" : ""}>${done ? "출석 완료" : open ? "온라인 출석하기" : tl && !tl.schedule ? "출석 일정 확인 중" : "강의 시간에 열려요"}</button>
@@ -1129,20 +1150,20 @@ const VIEWS = {
   me() {
     const p = S.profile, att = myAttended(), ok = att.length >= PASS_COUNT, issued = ok && courseEnded();
     const facts = [["이메일", p.email || S.user.email], ["민주평통", `${affiliationLabel(p)} · ${memberLabel(p)}`], ["거주 지역", p.region], ["소속", p.org], ["연락처", p.phone], ["참여", p.mode === "online" ? "온라인" : "부산 현장"], ["선택 동의", `연락처·소속 ${p.optionalConsent ? "동의" : "미동의"} · 사진 ${p.photoConsent ? "동의" : "미동의"}`]].filter(([, v]) => v);
-    return `
-    <section class="card">
+    const body = `
+    <section class="card" data-sec="profile">
       <div class="profile-head"><span class="avatar" aria-hidden="true" data-noi18n>${esc(String(p.name || "?").slice(0, 1))}</span><div style="min-width:0;flex:1"><h2 style="margin:0"><span data-noi18n>${esc(p.name)}</span></h2><div class="small muted">${esc(p.no)} · ${p.mode === "online" ? "온라인" : "현장"}</div></div></div>
       <dl class="kv-tidy">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
       <button class="btn ghost block" style="margin-top:14px" id="editBtn">정보 수정 · 동의 변경</button>
     </section>
-    <section class="card">
+    <section class="card" data-sec="cert">
       ${cardH("수료증", issued ? '<span class="pill p-ok">발급 완료</span>' : ok ? '<span class="pill p-ok">발급 예정</span>' : '<span class="pill p-mute">미리보기</span>')}
       <p class="small muted" style="margin:0 0 12px">${issued ? "인쇄하거나 PDF로 저장할 수 있어요." : ok ? `수료식(${fmtDate(lastCourseLecture().date)}) 날 자동으로 발급돼요.` : `${PASS_COUNT}강 이상 출석하면 이 수료증이 발급돼요.`}</p>
       ${certHtml(p, !issued)}
       ${issued && S.myCert ? `<div class="verify-box"><div class="vqr" role="img" aria-label="수료증 진위 확인 QR">${qrSvg(APP.verifyUrl + encodeURIComponent(p.no))}</div><div class="small"><b>진위 확인</b><br><span class="muted">QR을 찍거나 아래 주소에서 발급 여부를 확인할 수 있어요.</span><br><span class="muted" style="overflow-wrap:anywhere">${esc(APP.verifyUrl + p.no)}</span></div></div>` : issued ? '<p class="small muted" style="margin:10px 0 0">발급 대장 등록 후 진위 확인 QR이 표시돼요.</p>' : ""}
       ${issued ? '<button class="btn gold block" style="margin-top:12px" id="printBtn">수료증 인쇄 · PDF 저장</button>' : ""}
     </section>
-    <section class="card">
+    <section class="card" data-sec="settings">
       <h2>설정</h2>
       <div class="list settings">
         ${remindersAvailable() ? `<div class="li"><div class="body"><div class="k">강의 알림</div><div class="small muted">강의 전날 저녁 7시와 시작 1시간 전</div></div><label class="toggle" aria-label="강의 알림"><input type="checkbox" id="remT" ${LS.get("remind", false) ? "checked" : ""}><span></span></label></div>` : ""}
@@ -1151,7 +1172,7 @@ const VIEWS = {
         <div class="li"><div class="body"><div class="k">언어 · Language</div></div>${langChips()}</div>
       </div>
     </section>
-    <section class="card">
+    <section class="card" data-sec="legal">
       <h2>개인정보와 약관</h2>
       <div class="link-list">
         <button type="button" id="pvBtn2"><b>개인정보 처리방침</b>${ic("chev")}</button>
@@ -1161,7 +1182,7 @@ const VIEWS = {
       </div>
     </section>
     ${archiveCard()}
-    <section class="card">
+    <section class="card" data-sec="app">
       ${isNative ? "" : `<h2>휴대폰 앱으로 시험하기</h2>
       <p class="small muted" style="margin:0 0 8px">안드로이드는 아래 파일을 받아 설치하면 돼요. 아이폰은 운영진이 TestFlight로 초대해 드려요.</p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn mini" href="${esc(APP.androidApk)}" target="_blank" rel="noopener">안드로이드 APK 받기</a><a class="btn ghost mini" href="${esc(APP.testGuide)}" target="_blank" rel="noopener">설치 방법</a></div>
@@ -1169,13 +1190,16 @@ const VIEWS = {
       <h2>앱 정보</h2>
       <dl class="kv-tidy"><dt>버전</dt><dd>${esc(APP.version)}${isNative ? " (앱)" : " (웹)"}${B.mode === "demo" ? " · 체험 모드" : ""}</dd><dt>주관</dt><dd>${esc(APP.org)}</dd><dt>운영 협력</dt><dd>${esc(APP.partner)}</dd><dt>계정 ID</dt><dd><code style="font-size:.75rem">${esc(S.user.uid)}</code> <button class="btn ghost mini" id="cpUid">복사</button></dd></dl>
     </section>
-    <section class="card">
+    <section class="card" data-sec="account">
       <h2>계정</h2>
       <div class="link-list">
         <button type="button" id="outBtn">로그아웃${ic("chev")}</button>
         <button type="button" id="delBtn" class="danger">회원 탈퇴${ic("chev")}</button>
       </div>
     </section>`;
+    // 넓은 화면: 왼쪽 묶음 메뉴 + 오른쪽 내용 (메뉴를 누르면 그 묶음으로 간다)
+    if (!xwide()) return body;
+    return `<nav class="card side-menu" aria-label="내 정보 묶음">${ME_SECTIONS.map(([k, l], i) => `<button type="button" data-jump="${k}"${i ? "" : ' aria-current="true"'}>${l}</button>`).join("")}</nav><div class="side-body">${body}</div>`;
   },
 
   /* ───────── 운영진 화면 ───────── */
@@ -1199,25 +1223,25 @@ const VIEWS = {
       <h2>${todayLecture() ? `기본과정 ${l.n}강 진행일` : nextLecture() ? `다음 강의 ${l.n}강 · ${fmtDate(l.date)}` : "기본과정 종료"}</h2>
       <p>${l.n}강 출석 <b class="num" data-count="${lc.length}">${lc.length}</b>명 (현장 ${lc.filter(a => a.method !== "online").length} · 온라인 ${lc.filter(a => a.method === "online").length})</p>
     </section>
-    <section class="card">
+    <section class="card dash-todo">
       ${cardH("처리할 일", `<span class="pill ${todos.some(t => t[1]) ? "p-warn" : "p-ok"}">${todos.reduce((a, t) => a + t[1], 0)}건</span>`)}
       <div class="list todo">${todos.map(([label, n, go, subKey, hint]) => `<button type="button" class="li" data-todo="${go}" data-todo-sub="${subKey}"><span class="n ${n ? "hot" : "zero"}">${n}</span><div class="body"><div class="k">${label}</div><div class="small muted">${hint}</div></div>${chev()}</button>`).join("")}</div>
     </section>
-    <section class="card">
+    <section class="card dash-chart">
       ${cardH("강의별 출석", `<span class="small muted">신청 ${st.n}명 기준</span>`)}
       <div class="mini-bars" role="img" aria-label="${S.lectures.map(x => `${x.n}강 ${S.allAtt.filter(a => a.lecture === x.n).length}명`).join(", ")}">${S.lectures.map(x => { const k = S.allAtt.filter(a => a.lecture === x.n).length, stt = lectureState(x); return `<div class="col ${stt === "future" ? "future" : stt === "today" ? "today" : ""}"><b>${stt === "future" ? "-" : k}</b><i style="height:${stt === "future" ? 3 : Math.max(3, k / maxAtt * 88)}px"></i><span>${x.n}강</span></div>`; }).join("")}</div>
     </section>
-    <div class="grid2">
+    <div class="grid2 dash-stats">
       <div class="stat"><b data-count="${st.n}">${st.n}</b><span>기본과정 신청 (${st.regions}개 시·도)</span></div>
       <div class="stat"><b data-count="${st.rate}" data-suf="%">${st.rate}%</b><span>지난 강의 평균 출석률</span></div>
       <div class="stat"><b data-count="${st.passed}">${st.passed}</b><span>수료 요건 충족</span></div>
       <div class="stat"><b data-count="${S.deepApps.length}">${S.deepApps.length}</b><span>심화 지원 / 정원 ${DEEP.cap}</span></div>
     </div>
-    <section class="card">
+    <section class="card dash-org">
       ${cardH("소속별 신청", '<span class="small muted">지역회의 기준</span>')}
       <div class="list small">${[...DOMESTIC, ...OVERSEAS, ORG_NONE].map(r => { const us = S.users.filter(u => orgKey(u) === r); return { r, k: us.length, p: us.filter(u => attOf(u.uid).length >= PASS_COUNT).length }; }).filter(x => x.k).sort((a, b) => b.k - a.k).map(x => `<div class="li"><div class="body"><div class="row between"><span>${esc(x.r === ORG_NONE ? x.r : x.r + "지역회의")}</span><span class="num">${x.k}명 · 수료 요건 ${x.p}명</span></div></div></div>`).join("") || empty("users", "아직 신청자가 없어요", "")}</div>
     </section>
-    <section class="card">
+    <section class="card dash-export">
       <h2>자료 내보내기</h2>
       <p class="small muted" style="margin:0 0 10px">엑셀에서 바로 열리는 명단과, 숫자가 채워진 결과보고서 초안을 만들어요.</p>
       <div class="row wrap" style="gap:8px"><button class="btn" id="csvBtn">참가자·출결 명단 (CSV)</button><button class="btn ghost" id="reportBtn">결과보고서 초안</button></div>
@@ -1247,11 +1271,20 @@ const VIEWS = {
     const notIssued = passed.filter(u => !issuedSet.has(u.no));
     const daysLeft = Math.ceil((Date.parse(RETENTION_UNTIL + "T00:00:00+09:00") - Date.now()) / 86400000);
     const last = (S.purgeLog || [])[0];
-    const certCard = `<section class="card">
+    // 중간·넓은 화면: 수료 요건을 채운 참가자를 표로 보여 준다. 넓은 화면은 고른 참가자의 수료증을 오른쪽에 미리 보여 준다.
+    const two = wide(), preview = xwide(), cur = preview ? passed.find(u => u.uid === chosen("cert")) : null;
+    const ledger = !two ? "" : passed.length ? `
+      <div class="table-wrap sticky-table" style="margin-top:12px" tabindex="0" role="region" aria-label="수료증 발급 대장"><table class="pick-table"><caption class="sr-only">수료증 발급 대장</caption>
+      <thead><tr><th scope="col">이름</th><th scope="col">수강번호</th><th scope="col" class="r">출석</th><th scope="col">대장</th></tr></thead>
+      <tbody id="certList">${[...passed].sort((a, b) => String(a.name).localeCompare(String(b.name), "ko")).map(u => `<tr${cur && cur.uid === u.uid ? ' aria-current="true"' : ""}><th scope="row">${preview ? `<button type="button" class="row-pick" data-cert="${esc(u.uid)}"><span data-noi18n>${esc(u.name)}</span></button>` : `<span data-noi18n>${esc(u.name)}</span>`}</th><td class="num">${esc(u.no)}</td><td class="r num">${attOf(u.uid).length}/${LECTURES.length}</td><td>${issuedSet.has(u.no) ? '<span class="pill p-ok">등록됨</span>' : '<span class="pill p-mute">미등록</span>'}</td></tr>`).join("")}</tbody></table></div>` : '<p class="small muted" style="margin:12px 0 0">아직 수료 요건을 채운 참가자가 없어요.</p>';
+    const certBox = `<section class="card${preview ? " pane-list" : ""}">
       ${cardH("수료증 발급 대장", `<span class="pill ${notIssued.length ? "p-warn" : "p-ok"}">${issuedSet.size}건 등록</span>`)}
       <p class="small muted" style="margin:0 0 10px">수료 요건 충족 ${passed.length}명 중 미등록 ${notIssued.length}명. 등록하면 수료증에 진위 확인 QR이 생기고, 누구나 번호로 발급 여부(이름 일부 가림)를 확인할 수 있어요.</p>
-      <button class="btn block" type="button" id="issueCerts" ${notIssued.length && courseEnded() ? "" : "disabled"}>${courseEnded() ? `미등록 ${notIssued.length}명 발급 등록` : `수료식(${fmtDate(lastCourseLecture().date)}) 후 등록할 수 있어요`}</button>
+      <button class="btn block" type="button" id="issueCerts" ${notIssued.length && courseEnded() ? "" : "disabled"}>${courseEnded() ? `미등록 ${notIssued.length}명 발급 등록` : `수료식(${fmtDate(lastCourseLecture().date)}) 후 등록할 수 있어요`}</button>${ledger}
     </section>`;
+    const certCard = !preview ? certBox : split("cert", certBox, "수료증 미리보기", cur
+      ? `<h2><span data-noi18n>${esc(cur.name)}</span></h2><p class="small muted" style="margin:0 0 12px"><span class="num">${esc(cur.no)}</span> · <span>${issuedSet.has(cur.no) ? "발급 대장에 등록됨" : courseEnded() ? "발급 대장 미등록" : "수료식 뒤 발급 예정"}</span></p>${certHtml(cur, !courseEnded(), issuedSet.has(cur.no))}`
+      : empty("cert", "참가자를 골라 주세요", "표에서 이름을 누르면 여기에 수료증이 미리 보여요."));
     const purgeCard = `<section class="card">
       ${cardH("보관 기간과 파기", `<span class="pill ${daysLeft > 0 ? "p-mute" : "p-bad"}">${daysLeft > 0 ? `D-${daysLeft}` : "기한 지남"}</span>`)}
       <p class="small muted" style="margin:0 0 10px">처리방침 제3조에 따라 ${fmtDate(RETENTION_UNTIL)}까지 보관한 뒤 참가자 정보·출결·문의·지원서·만족도·발급 대장을 한꺼번에 파기해요. 운영진 명단과 파기 기록은 남아요. 로그인 계정 삭제는 Firebase 콘솔에서 따로 해야 해요(확인 필요).</p>
@@ -1309,7 +1342,7 @@ const VIEWS = {
     const n = S.scanLecture || (todayLecture() || nextLecture() || S.lectures[0]).n;
     S.scanLecture = n;
     return `
-    <section class="card">
+    <section class="card scan-count">
       <div class="row between"><h2 style="margin:0">회차별 출석</h2><select id="scanL" aria-label="강의 선택" style="padding:6px 8px;border-radius:10px;border:1px solid var(--line);background:var(--surface)">${S.lectures.map(l => `<option value="${l.n}" ${l.n === n ? "selected" : ""}>${l.n}강 · ${fmtDate(l.date)}</option>`).join("")}</select></div>
       <p class="small muted" id="scanLectureTitle"></p>
       <div class="row between" style="margin:10px 0 6px"><span class="num"><b style="font-size:1.4rem" id="scanCount">0</b> / ${ONSITE_CAP}명 현장</span><span class="small muted" id="scanOnline"></span></div>
@@ -1323,7 +1356,7 @@ const VIEWS = {
       <p class="scan-result small" id="scanResult" role="status" aria-live="polite" hidden></p>
       <form class="composer" id="manualForm"><input id="manualNo" maxlength="24" required placeholder="수강번호 (예: BS27-AB12CD)" autocomplete="off" autocapitalize="characters" aria-label="수강번호"><button class="btn ghost" type="submit">직접 출석</button></form>
     </section>
-    <section class="card">
+    <section class="card scan-code">
       ${cardH("온라인 확인 코드", '<span class="small muted">대리 출석 방지</span>')}
       <p class="small muted" style="margin:0 0 10px">${n}강 중계 화면에 띄울 4자리 코드예요. 코드를 만들면 온라인 출석 때 이 코드를 넣어야 인정돼요. 코드가 없으면 버튼만 눌러도 출석돼요.</p>
       <div id="codeArea">${codeArea(n)}</div>
@@ -1403,38 +1436,97 @@ const VIEWS = {
     const perTeam = TEAMS.map((_, i) => sel.filter(a => a.as?.team === i).length), unassigned = sel.filter(a => !a.as || a.as.team < 0).length;
     const rollRow = (a, ok) => { const r = done.get(a.uid); return `<div class="li"><div class="body"><div class="k"><span data-noi18n>${esc(a.u.name || "탈퇴한 참가자")}</span> <span class="small muted" style="font-weight:400">${esc(teamLabel(a.as?.team))}${a.as?.room ? " · " + esc(a.as.room) : ""}</span></div><div class="muted">${ok ? `${fmtTime(r.at)} · ${r.method === "self" ? "본인 응답" : "운영진 확인"}` : "미확인"}</div></div>${ok ? `<button class="btn ghost mini" type="button" data-roll-undo="${esc(a.uid)}">취소</button>` : `<button class="btn mini" type="button" data-roll-mark="${esc(a.uid)}">확인</button>`}</div>`; };
     return `
-    <section class="card">
+    <section class="card ops-roll">
       ${cardH("안전 점호", `<span class="pill ${!sel.length ? "p-mute" : missing.length ? "p-bad" : "p-ok"} num">${here.length} / ${sel.length}명</span>`)}
       <select id="rollSlot" class="search" aria-label="점호 고르기">${ROLLCALLS.map(r => `<option value="${r.id}" ${r.id === slot.id ? "selected" : ""}>${esc(r.label)} (${fmtDate(r.day)})</option>`).join("")}</select>
       <p class="small muted" style="margin:8px 0 0">선발자가 앱에서 '여기 있어요'를 누르거나 운영진이 직접 확인해요. 미확인자는 팀 담당 운영진이 참가자 상세의 연락처로 바로 확인하고, 연락이 닿지 않으면 안전관리 계획의 비상 연락 절차를 따라요.</p>
     </section>
-    <section class="card" style="padding-top:6px">
+    <section class="card ops-rolllist" style="padding-top:6px">
       ${sel.length ? `${missing.length ? `<h3 class="small" style="margin:10px 0 4px;color:var(--bad)">미확인 ${missing.length}명</h3><div class="list small">${missing.map(a => rollRow(a, false)).join("")}</div>` : ""}${here.length ? `<h3 class="small muted" style="margin:12px 0 4px">확인 ${here.length}명</h3><div class="list small">${here.map(a => rollRow(a, true)).join("")}</div>` : ""}` : empty("users", "아직 선발자가 없어요", "심화 선발에서 선발하면 점호 명단이 생겨요.")}
     </section>
-    <section class="card">
+    <section class="card ops-assign">
       ${cardH("팀 편성·방 배정", `<span class="small muted num">미배정 ${unassigned}명</span>`)}
       <p class="small muted" style="margin:0 0 10px">해커톤 ${TEAMS.length}팀으로 나누고 숙소 방을 적어요. 참가자는 본인 팀과 방만 볼 수 있어요. 자동 편성은 같은 지역 참가자가 한 팀에 몰리지 않게 나눠요(방은 직접 입력).</p>
       ${sel.length ? `<p class="chips" style="margin:0">${TEAMS.map((t, i) => `<span class="chip">${esc(t)} <b class="num">${perTeam[i]}</b></span>`).join("")}</p>
       <button class="btn ghost block" type="button" id="autoTeams" style="margin-top:10px">자동 팀 편성 (${sel.length}명)</button>
-      <div class="list small" style="margin-top:8px">${sel.map(a => `<div class="li assign-row"><div class="body"><div class="k"><span data-noi18n>${esc(a.u.name || "탈퇴한 참가자")}</span> <span class="small muted" style="font-weight:400">${esc(a.u.region || "")}</span></div></div><select data-as-team="${esc(a.uid)}" aria-label="${esc(a.u.name || "")} 팀"><option value="-1">미배정</option>${TEAMS.map((t, i) => `<option value="${i}" ${a.as?.team === i ? "selected" : ""}>${esc(t)}</option>`).join("")}</select><input data-as-room="${esc(a.uid)}" maxlength="${ROOM_MAX}" value="${esc(a.as?.room || "")}" placeholder="방" aria-label="${esc(a.u.name || "")} 방"></div>`).join("")}</div>` : empty("users", "아직 선발자가 없어요", "선발이 끝나면 팀과 방을 배정할 수 있어요.")}
+      ${xwide() ? `<div class="table-wrap" style="margin-top:8px" tabindex="0" role="region" aria-label="팀 편성·방 배정"><table class="pick-table assign-table"><caption class="sr-only">팀 편성·방 배정</caption>
+      <thead><tr><th scope="col">이름</th><th scope="col">지역</th><th scope="col">팀</th><th scope="col">방</th></tr></thead>
+      <tbody>${sel.map(a => `<tr><th scope="row"><span data-noi18n>${esc(a.u.name || "탈퇴한 참가자")}</span></th><td>${esc(a.u.region || "")}</td><td><select data-as-team="${esc(a.uid)}" aria-label="${esc(a.u.name || "")} 팀"><option value="-1">미배정</option>${TEAMS.map((t, i) => `<option value="${i}" ${a.as?.team === i ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></td><td><input data-as-room="${esc(a.uid)}" maxlength="${ROOM_MAX}" value="${esc(a.as?.room || "")}" placeholder="방" aria-label="${esc(a.u.name || "")} 방"></td></tr>`).join("")}</tbody></table></div>` : `<div class="list small" style="margin-top:8px">${sel.map(a => `<div class="li assign-row"><div class="body"><div class="k"><span data-noi18n>${esc(a.u.name || "탈퇴한 참가자")}</span> <span class="small muted" style="font-weight:400">${esc(a.u.region || "")}</span></div></div><select data-as-team="${esc(a.uid)}" aria-label="${esc(a.u.name || "")} 팀"><option value="-1">미배정</option>${TEAMS.map((t, i) => `<option value="${i}" ${a.as?.team === i ? "selected" : ""}>${esc(t)}</option>`).join("")}</select><input data-as-room="${esc(a.uid)}" maxlength="${ROOM_MAX}" value="${esc(a.as?.room || "")}" placeholder="방" aria-label="${esc(a.u.name || "")} 방"></div>`).join("")}</div>`}` : empty("users", "아직 선발자가 없어요", "선발이 끝나면 팀과 방을 배정할 수 있어요.")}
     </section>`;
   },
   judge() {
     const J = S.judge, mine = S.scores.find(s => s.team === J.team && s.judge === S.user.uid);
     const cur = mine ? mine.crit : CRITERIA.map(c => Math.round(c.w * .7));
-    return `
-    <section class="card">
-      <div class="row between"><h2 style="margin:0">해커톤 심사</h2><div class="chips">${["예선", "본선"].map(r => `<button class="chip" data-round="${r}" aria-pressed="${J.round === r}">${r}</button>`).join("")}</div></div>
-      <p class="small muted" style="margin:6px 0 12px">${J.round === "예선" ? `예선은 ${PRELIM_GROUPS.map(g => g.name).join("·")} ${PRELIM_GROUPS.length}개 조(조별 ${PRELIM_GROUPS[0].teams.length}팀)로 심사하고, 조별 상위 ${FINALISTS_PER_GROUP}팀이 본선에 올라가요.` : `본선은 예선을 통과한 ${PRELIM_GROUPS.length * FINALISTS_PER_GROUP}팀만 심사해요.`} 심사위원 계정마다 한 표로 집계되고, 점수를 바꾸면 순위가 바로 다시 계산돼요.</p>
-      <label class="f">팀<select id="tSel">${judgeTeams().map(i => `<option value="${i}" ${i === J.team ? "selected" : ""}>${esc(TEAMS[i])}${J.round === "예선" && groupOf(i) ? " · " + groupOf(i) : ""}${S.scores.some(s => s.team === i && s.judge === S.user.uid) ? " ✓" : ""}</option>`).join("")}</select></label>
-      <div class="form" style="margin-top:14px">${CRITERIA.map((c, ci) => `<div class="slider"><span>${c.k}</span><b class="num" id="sv${ci}">${cur[ci]} / ${c.w}</b><input type="range" min="0" max="${c.w}" value="${cur[ci]}" data-ci="${ci}" aria-label="${c.k}"></div>`).join("")}</div>
+    J.dirty = false;   // 채점표를 새로 그리면 저장된 값(없으면 기본값)에서 다시 시작한다
+    const teamName = i => `${esc(TEAMS[i])}${J.round === "예선" && groupOf(i) ? " · " + groupOf(i) : ""}`;
+    const scored = i => S.scores.some(s => s.team === i && s.judge === S.user.uid);
+    const head = `<div class="row between"><h2 style="margin:0">해커톤 심사</h2><div class="chips">${["예선", "본선"].map(r => `<button class="chip" data-round="${r}" aria-pressed="${J.round === r}">${r}</button>`).join("")}</div></div>
+      <p class="small muted" style="margin:6px 0 12px">${J.round === "예선" ? `예선은 ${PRELIM_GROUPS.map(g => g.name).join("·")} ${PRELIM_GROUPS.length}개 조(조별 ${PRELIM_GROUPS[0].teams.length}팀)로 심사하고, 조별 상위 ${FINALISTS_PER_GROUP}팀이 본선에 올라가요.` : `본선은 예선을 통과한 ${PRELIM_GROUPS.length * FINALISTS_PER_GROUP}팀만 심사해요.`} 심사위원 계정마다 한 표로 집계되고, 점수를 바꾸면 순위가 바로 다시 계산돼요.</p>`;
+    const sheetRows = `<div class="form" style="margin-top:14px">${CRITERIA.map((c, ci) => `<div class="slider"><span>${c.k}</span><b class="num" id="sv${ci}">${cur[ci]} / ${c.w}</b><input type="range" min="0" max="${c.w}" value="${cur[ci]}" data-ci="${ci}" aria-label="${c.k}"></div>`).join("")}</div>
       <div class="row between" style="margin-top:10px"><span class="small muted">내 점수 합계</span><b class="num" id="jsum">${cur.reduce((a, b) => a + b, 0)} / 100</b></div>
-      <button class="btn block" style="margin-top:10px" id="saveScore">${mine ? "점수 고쳐 저장" : "점수 저장"}</button>
+      <button class="btn block" style="margin-top:10px" id="saveScore">${mine ? "점수 고쳐 저장" : "점수 저장"}</button>`;
+    // 좁은 화면: 1.9.0과 같이 팀을 골라 하나씩 채점
+    if (!wide()) return `
+    <section class="card">
+      ${head}
+      <label class="f">팀<select id="tSel">${judgeTeams().map(i => `<option value="${i}" ${i === J.team ? "selected" : ""}>${teamName(i)}${scored(i) ? " ✓" : ""}</option>`).join("")}</select></label>
+      ${sheetRows}
     </section>
     <section class="card" aria-live="polite"><div id="rankArea">${rankArea()}</div>
     </section>${consoleOutCard()}`;
+    // 중간 화면: 팀 목록 | 채점표, 그 아래 순위. 넓은 화면: 팀 목록 | 채점표 | 순위, 운영진에게는 그 아래 심사 집계 표
+    const list = `<section class="card pane-list">
+      ${head.replace('<div class="row between">', '<div class="row between" style="flex-wrap:wrap">')}
+      <div class="list">${judgeTeams().map(i => `<button type="button" class="li" data-jteam="${i}"${i === J.team ? ' aria-current="true"' : ""}><div class="body"><div class="k">${teamName(i)}</div></div>${judgedPill(scored(i))}</button>`).join("")}</div>
+    </section>`;
+    return `${split("jteam", list, "채점표", `<h2>${teamName(J.team)}</h2>${sheetRows}`)}
+    <section class="card judge-rank" aria-live="polite"><div id="rankArea">${rankArea()}</div>
+    </section>${S.staff && xwide() ? `
+    <section class="card judge-tally">
+      <div class="row between"><h2 style="margin:0">심사 집계 · ${J.round}</h2><button class="btn ghost mini" type="button" id="tallyBig">크게 보기</button></div>
+      <p class="small muted" style="margin:6px 0 0">심사위원 점수의 항목별 평균이에요. 점수가 들어오면 바로 바뀌어요.</p>
+      <div id="tallyArea">${tallyTable()}</div>
+    </section>` : ""}${consoleOutCard()}`;
   }
 };
+// 팀 목록의 채점 표시
+const judgedPill = done => (done ? `<span class="pill p-ok">${ic("check")}채점함</span>` : '<span class="pill p-mute">채점 전</span>');
+// 심사 집계 표(넓은 화면의 운영진용): 팀마다 항목별 평균과 합계 평균. 본선은 본선 진출 팀만.
+function tallyTable() {
+  const J = S.judge, all = allScores(), pre = prelimResult(all), fin = J.round === "본선" ? finalResult(all, pre.finalists) : [];
+  const rows = teamCriteria(all, J.round).filter(r => J.round !== "본선" || pre.finalists.includes(r.i)).sort((a, b) => b.avg - a.avg || b.k - a.k || a.i - b.i);
+  if (!rows.length) return '<p class="small muted" style="margin:10px 0 0">예선 점수가 모이면 본선 진출 팀이 정해져요.</p>';
+  const mark = r => { const f = fin.find(x => x.i === r.i); return J.round === "예선" ? (pre.finalists.includes(r.i) ? '<span class="pill p-ok">본선</span>' : pre.honorable.includes(r.i) ? '<span class="pill p-gold">장려(안)</span>' : "") : f && f.award ? `<span class="pill p-gold">${esc(f.award.name)}</span>` : ""; };
+  const caption = `${J.round} 심사 집계`;
+  return `<div class="table-wrap freeze-col" style="margin-top:8px" tabindex="0" role="region" aria-label="${caption}"><table class="pick-table tally-table"><caption class="sr-only">${caption}</caption>
+      <thead><tr><th scope="col">팀</th>${J.round === "예선" ? '<th scope="col">조</th>' : ""}<th scope="col" class="r">심사</th>${CRITERIA.map(c => `<th scope="col" class="r">${c.k} (${c.w})</th>`).join("")}<th scope="col" class="r">합계 (100)</th><th scope="col">결과</th></tr></thead>
+      <tbody>${rows.map((r, k) => `<tr data-team="${r.i}"><th scope="row"><span class="rank ${k === 0 && r.k ? "g1" : ""}">${r.k ? k + 1 : "-"}</span> ${esc(r.name)}</th>${J.round === "예선" ? `<td>${esc(groupOf(r.i))}</td>` : ""}<td class="r num">${r.k}</td>${r.crit.map(v => `<td class="r num">${r.k ? v.toFixed(1) : "-"}</td>`).join("")}<td class="r num"><b>${r.k ? r.avg.toFixed(1) : "-"}</b></td><td>${mark(r)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+// 심사 집계를 화면 가득 크게 본다 (발표장 화면 등). 닫기 단추나 Esc로 닫는다.
+function tallySheet() {
+  sheet(`<h2>심사 집계 · ${S.judge.round}</h2><div id="tallyBigArea">${tallyTable()}</div>`, null, null, "full");
+}
+// 채점 막대 옆의 숫자와 합계를 막대 값에 맞춘다
+function showScoreLabels() {
+  const bars = $$("[data-ci]");
+  bars.forEach(r => { const ci = +r.dataset.ci, out = $("#sv" + ci); if (out) out.textContent = r.value + " / " + CRITERIA[ci].w; });
+  const sum = $("#jsum"); if (sum) sum.textContent = bars.reduce((a, r) => a + +r.value, 0) + " / 100";
+}
+// 점수가 들어오거나 다른 자료가 바뀌면 순위·집계·채점 표시만 바꾼다. 화면을 통째로 다시 그리지 않으므로 손대던 채점표가 그대로 남는다.
+// 채점표는 손대던 값이 없을 때만 저장된 내 점수에 맞춘다 (저장한 직후, 점수를 늦게 받아 온 때).
+function refreshScores() {
+  const tb = $("#rankArea");
+  if (!tb) { if (!$("#sbg")) redraw(); return; }
+  tb.innerHTML = rankArea();
+  for (const id of ["tallyArea", "tallyBigArea"]) { const el = document.getElementById(id); if (el) el.innerHTML = tallyTable(); }
+  const scored = i => S.scores.some(s => s.team === i && s.judge === S.user.uid);
+  $$("[data-jteam]").forEach(b => { const pill = b.querySelector(".pill"); if (pill) pill.outerHTML = judgedPill(scored(+b.dataset.jteam)); });
+  // 좁은 화면의 팀 선택 상자: 채점한 팀 이름 뒤의 표시(✓)만 붙이거나 뗀다
+  $$("#tSel option").forEach(o => { const had = / ✓$/.test(o.textContent), has = scored(+o.value); if (had !== has) o.textContent = has ? o.textContent + " ✓" : o.textContent.replace(/ ✓$/, ""); });
+  const J = S.judge, mine = S.scores.find(s => s.team === J.team && s.judge === S.user.uid), save = $("#saveScore");
+  if (save) save.textContent = mine ? "점수 고쳐 저장" : "점수 저장";
+  if (mine && !J.dirty) { $$("[data-ci]").forEach(r => { r.value = mine.crit[+r.dataset.ci]; }); showScoreLabels(); }
+}
 
 // 가입 승인 대기 명단: 좁은·중간 화면은 카드 목록, 넓은 화면은 표 (고르는 칸·승인 단추는 같다)
 function approvalRows(approvals) {
@@ -1569,7 +1661,8 @@ function deepForm() {
     } catch (e2) { console.error(e2); err("저장하지 못했어요. 다시 시도해 주세요."); }
   };
 }
-function certHtml(p, locked) {
+// qr: 진위 확인 QR을 넣을지. 본인 수료증은 발급 대장에 등록된 뒤(S.myCert), 운영진의 미리보기는 등록된 참가자만.
+function certHtml(p, locked, qr = !!S.myCert) {
   const end = lastCourseLecture().date.split("-").map(Number);
   return `<div class="cert ${locked ? "locked" : ""}" data-noi18n>
     <div class="watermark"><img src="img/symbol.png" alt=""></div>
@@ -1579,7 +1672,7 @@ function certHtml(p, locked) {
     <p>위 사람은 ${esc(APP.org)}가 주관하고 ${esc(APP.partner)}가 운영에 협력한 「${APP.year} ${esc(APP.name)} · ${esc(APP.cohortName)}」 기본과정을 성실히 이수하였기에 이 증서를 수여합니다.</p>
     <div class="date">${end[0]}년 ${end[1]}월 ${end[2]}일</div>
     <div class="issuer"><img src="img/symbol.png" alt="">${esc(APP.org)}</div>
-    ${!locked && S.myCert ? `<div class="cert-qr" aria-hidden="true">${qrSvg(APP.verifyUrl + encodeURIComponent(p.no))}<span>진위 확인</span></div>` : ""}
+    ${!locked && qr ? `<div class="cert-qr" aria-hidden="true">${qrSvg(APP.verifyUrl + encodeURIComponent(p.no))}<span>진위 확인</span></div>` : ""}
   </div>`;
 }
 function printCert(p) {
@@ -1669,7 +1762,9 @@ function rankArea() {
   const all = allScores(), pre = prelimResult(all), J = S.judge;
   let body;
   if (J.round === "예선") {
-    body = pre.groups.map(g => `<h3 class="sub-h">${esc(g.name)}</h3>${rankTable(g.rows, r => pre.finalists.includes(r.i) ? ' <span class="pill p-ok">본선</span>' : pre.honorable.includes(r.i) ? ' <span class="pill p-gold">장려(안)</span>' : "", `예선 ${g.name} 순위`)}`).join("");
+    const cols = wide();   // 중간·넓은 화면: 조별 순위를 나란히 (순위가 오른쪽 좁은 칸으로 가는 3열 배치에서는 화면 규칙이 1열로 돌린다)
+    body = pre.groups.map(g => `${cols ? "<div>" : ""}<h3 class="sub-h">${esc(g.name)}</h3>${rankTable(g.rows, r => pre.finalists.includes(r.i) ? ' <span class="pill p-ok">본선</span>' : pre.honorable.includes(r.i) ? ' <span class="pill p-gold">장려(안)</span>' : "", `예선 ${g.name} 순위`)}${cols ? "</div>" : ""}`).join("");
+    if (cols) body = `<div class="rank-groups">${body}</div>`;
   } else {
     const fin = finalResult(all, pre.finalists);
     body = fin.length ? rankTable(fin, r => r.award ? ` <span class="pill p-gold">${esc(r.award.name)}</span>` : "", "본선 순위") : '<p class="small muted">예선 점수가 모이면 본선 진출 팀이 정해져요.</p>';
@@ -1898,6 +1993,8 @@ async function checkIn(uid, method) {
   }
 }
 const PARTIAL = {
+  // 심사: 다른 자료(공지·참가자 등)가 바뀌어도 채점표를 다시 그리지 않는다
+  judge() { refreshScores(); },
   scan() {
     const n = S.scanLecture, list = S.allAtt.filter(a => a.lecture === n);
     const on = list.filter(a => a.method !== "online").length;
@@ -1960,7 +2057,7 @@ const BIND = {
   home() {
     $("#allNoti").onclick = openNotices;
     const hs = $("#homeSurvey"); if (hs) hs.onclick = () => surveySheet(pendingSurvey());
-    const its = inboxItems().slice(0, 2);
+    const its = homeItems();
     $$("[data-home-inbox]").forEach(b => (b.onclick = () => openInboxItem(its[+b.dataset.homeInbox])));
     bindOnline($("#homeOnline"));
     const vOk = $("#vOk");
@@ -2057,6 +2154,29 @@ const BIND = {
     $("#pvBtn2").onclick = privacySheet; $("#tmBtn2").onclick = termsSheet; $("#pmBtn2").onclick = permSheet; $("#dlBtn").onclick = myDataExport;
     $("#outBtn").onclick = async () => { if (await confirmSheet("로그아웃할까요?", "다시 들어오려면 이메일과 비밀번호가 필요해요.", "로그아웃")) B.signOut(); };
     $("#delBtn").onclick = accountRemovalSheet;
+    // 넓은 화면의 묶음 메뉴: 누르면 그 묶음으로 가고, 본문을 밀면 지금 보는 묶음에 표시가 따라온다
+    const jumps = $$("[data-jump]");
+    if (!jumps.length) return;
+    const v = $("#view"), secs = jumps.map(b => v.querySelector(`[data-sec="${b.dataset.jump}"]`));
+    let hold = 0;
+    const show = cur => jumps.forEach((b, i) => { if (i === cur) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); });
+    const mark = () => {
+      if (Date.now() < hold) return;
+      const line = v.getBoundingClientRect().top + 40;
+      let cur = 0;
+      secs.forEach((sec, i) => { if (sec && sec.getBoundingClientRect().top <= line) cur = i; });
+      if (v.scrollTop > 0 && v.scrollTop + v.clientHeight >= v.scrollHeight - 2) cur = secs.length - 1;
+      show(cur);
+    };
+    jumps.forEach((b, i) => (b.onclick = () => {
+      const sec = secs[i]; if (!sec) return;
+      hold = Date.now() + 800; show(i);
+      sec.setAttribute("tabindex", "-1");
+      sec.scrollIntoView({ block: "start", behavior: RM ? "auto" : "smooth" });
+      sec.focus({ preventScroll: true });
+    }));
+    v.onscroll = mark;
+    mark();
   },
   dash() {
     const st = stats();
@@ -2092,6 +2212,7 @@ const BIND = {
       if (!(await confirmSheet("이 초대 코드를 지울까요?", "아직 쓰지 않은 코드는 더 이상 쓸 수 없게 돼요. 이미 등록된 심사위원은 운영진 명단에서 해제해 주세요.", "지우기", true))) return;
       try { await B.deleteJudgeInvite(b.dataset.invDel); toast("지웠어요"); } catch (e) { toast("지우지 못했어요"); }
     }));
+    $$("[data-cert]").forEach(b => (b.onclick = () => { pickDetail("cert", b.dataset.cert); redraw("#detailPane"); }));
     const ic1 = $("#issueCerts");
     if (ic1) ic1.onclick = async () => {
       const issuedSet = new Set(S.certs || []);
@@ -2313,12 +2434,15 @@ const BIND = {
     };
   },
   judge() {
-    $$("[data-round]").forEach(b => (b.onclick = () => { S.judge.round = b.dataset.round; S.scores = (S.scoreBy || {})[S.judge.round] || []; const f = S.judge.round === "본선" ? prelimResult(allScores()).finalists : null; if (f && f.length && !f.includes(S.judge.team)) S.judge.team = f[0]; render(); }));
-    $("#tSel").onchange = e => { S.judge.team = +e.target.value; render(); };
+    $$("[data-round]").forEach(b => (b.onclick = () => { S.judge.round = b.dataset.round; S.scores = (S.scoreBy || {})[S.judge.round] || []; const f = S.judge.round === "본선" ? prelimResult(allScores()).finalists : null; if (f && f.length && !f.includes(S.judge.team)) S.judge.team = f[0]; redraw(); }));
+    const teamSel = $("#tSel");
+    if (teamSel) teamSel.onchange = e => { S.judge.team = +e.target.value; render(); };
+    $$("[data-jteam]").forEach(b => (b.onclick = () => { S.judge.team = +b.dataset.jteam; redraw("#detailPane"); }));
+    const big = $("#tallyBig"); if (big) big.onclick = tallySheet;
     const vals = () => $$("[data-ci]").map(r => +r.value);
-    $$("[data-ci]").forEach(r => (r.oninput = () => { const ci = +r.dataset.ci; $("#sv" + ci).textContent = r.value + " / " + CRITERIA[ci].w; $("#jsum").textContent = vals().reduce((a, b) => a + b, 0) + " / 100"; }));
+    $$("[data-ci]").forEach(r => (r.oninput = () => { S.judge.dirty = true; showScoreLabels(); }));
     $("#saveScore").onclick = async () => {
-      try { await B.saveScore(S.judge.round, S.judge.team, vals()); toast(`${TEAMS[S.judge.team]} 점수를 저장했어요`); }
+      try { await B.saveScore(S.judge.round, S.judge.team, vals()); S.judge.dirty = false; toast(`${TEAMS[S.judge.team]} 점수를 저장했어요`); }
       catch (e) { toast("저장하지 못했어요"); }
     };
   }
@@ -2381,7 +2505,7 @@ function restartScores() {
   S.scoreBy = S.scoreBy || { 예선: [], 본선: [] };
   const subs = ["예선", "본선"].map(round => B.watchScores(round, r => {
     S.scoreBy[round] = r; S.scores = S.scoreBy[S.judge.round] || [];
-    if (viewKey() === "judge" && S.role === "a") { const tb = $("#rankArea"); tb ? (tb.innerHTML = rankArea()) : refresh(); }
+    if (viewKey() === "judge" && S.role === "a") refreshScores();
   }));
   S._scoreUnsub = () => subs.forEach(u => u && u());
   staffUnsubs.push(() => S._scoreUnsub && S._scoreUnsub());

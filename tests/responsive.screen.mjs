@@ -52,7 +52,7 @@ const openDetail = selector => async (page, screen) => {
   await page.locator(selector).first().click();
   await page.locator(screen.size === 'compact' ? '.sheet' : 'main#view > .split [aria-current="true"]').waitFor();
 };
-// 역할마다 돌아볼 화면: [이름, 여는 방법, 종류, 중간·넓은 화면에서 보여야 하는 2분할]
+// 역할마다 돌아볼 화면: [이름, 여는 방법, 종류, 중간·넓은 화면에서 보여야 하는 2분할(화면에 따라 다르면 함수)]
 //   종류 'sheet'  = 어느 화면에서나 창
 //        'detail' = 좁은 화면은 창, 중간·넓은 화면은 상세 칸
 const SCREENS = {
@@ -77,10 +77,10 @@ const SCREENS = {
     ['과정-강의', async page => tab(page, 'course')],
     ['과정-심화 선발', async page => { await page.locator('[data-csub="deep"]').click(); }],
     ['과정-심화 운영', async page => { await page.locator('[data-csub="deepops"]').click(); }],
-    ['과정-해커톤 심사', async page => { await page.locator('[data-csub="judge"]').click(); }],
-    ['과정-운영 설정', async page => { await page.locator('[data-csub="staffs"]').click(); }]
+    ['과정-해커톤 심사', async page => { await page.locator('[data-csub="judge"]').click(); }, '', 'jteam'],
+    ['과정-운영 설정', async page => { await page.locator('[data-csub="staffs"]').click(); }, '', screen => (screen.size === 'expanded' ? 'cert' : '')]
   ],
-  j: [['심사', async page => tab(page, 'judge')]]
+  j: [['심사', async page => tab(page, 'judge'), '', 'jteam']]
 };
 
 let server, origin;
@@ -309,6 +309,17 @@ function checkFrame(m, screen, role, where) {
   for (const child of m.children) assert.ok(child.x >= m.main.x + m.mainPadLeft - 1 && child.right <= bodyRight + 1, `${where}: 카드가 본문 칸 안에 있어야 함`);
 }
 
+// 2열 이상으로 놓는 화면에는 옆 칸이 빈 카드가 없어야 한다: 한 줄에 혼자 놓인 카드는 한 줄 전체를 쓴다.
+// 같은 모양의 카드를 줄지어 놓는 화면의 마지막 줄은 예외다 (강의 5개를 2열로 놓으면 마지막에 하나가 남는다).
+const LAST_ROW_MAY_END_EARLY = new Set(['운영진 과정-강의']);
+function checkNoGap(m, where) {
+  const bodyWidth = m.main.right - m.mainPadRight - (m.main.x + m.mainPadLeft);
+  const alone = m.children.filter(card => card.w < bodyWidth - 2 && !m.children.some(other => other !== card && other.y < card.bottom - 4 && other.bottom > card.y + 4));
+  const lastTop = Math.max(...m.children.map(card => card.y));
+  const found = LAST_ROW_MAY_END_EARLY.has(where) ? alone.filter(card => card.y < lastTop - 1) : alone;
+  assert.equal(found.length, 0, `${where}: 옆 칸이 빈 카드 ${found.length}개 (카드 폭 ${found.map(card => Math.round(card.w))} · 본문 폭 ${Math.round(bodyWidth)})`);
+}
+
 // 중간·넓은 화면의 2분할: 왼쪽 목록 | 오른쪽 상세 칸 (창이 아님)
 function checkSplit(s, kind, where) {
   assert.ok(s.split, `${where}: 목록·상세 2분할이 있어야 함`);
@@ -320,6 +331,39 @@ function checkSplit(s, kind, where) {
   assert.equal(s.sticky, 'sticky', `${where}: 상세 칸은 목록을 밀어도 화면에 남아야 함`);
   assert.ok(s.pane.h <= s.view.h + 1, `${where}: 상세 칸 ${s.pane.h}px가 본문 높이 ${s.view.h}px보다 크면 안 됨`);
   assert.ok(s.pane.bottom <= s.view.bottom + 1, `${where}: 상세 칸이 처음 자리에서 화면 아래로 넘치면 안 됨 (아래 ${s.pane.bottom} > 본문 아래 ${s.view.bottom})`);
+}
+
+// 본문 안의 상자들을 잰다: { 이름: 선택자 } → { 이름: 상자 | null }와 본문 칸의 모양
+function measureBoxes(selectors) {
+  const view = document.querySelector('main#view'), cs = getComputedStyle(view);
+  const box = el => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom }; };
+  const out = {
+    roomy: view.hasAttribute('data-roomy'), layout: view.dataset.layout || '',
+    bodyWidth: view.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+    columns: cs.display === 'grid' ? cs.gridTemplateColumns.split(' ').length : 1,
+    view: box(view)
+  };
+  for (const [name, selector] of Object.entries(selectors)) out[name] = box(view.querySelector(selector));
+  return out;
+}
+// 본문 칸이 이 폭 이상이면 3열 배치 (www/js/app.js의 ROOMY와 같은 값). 넓은 화면 단계라도 창이 약 1,100px보다 좁으면 2열로 놓는다.
+const ROOMY = 820;
+const GAP = 16;   // 카드 사이 (--s4)
+const leftOf = (a, b, message) => assert.ok(a && b && a.right <= b.x + 1, `${message}: 왼쪽 것의 오른쪽 끝 ${a && a.right} · 오른쪽 것의 왼쪽 끝 ${b && b.x}`);
+const above = (a, b, message) => assert.ok(a && b && a.bottom <= b.y + 1, `${message}: 위 것의 아래 끝 ${a && a.bottom} · 아래 것의 위 끝 ${b && b.y}`);
+const sameTop = (a, b, message) => { assert.ok(a && b, `${message}: 두 상자가 다 있어야 함`); near(a.y, b.y, message); };
+// 화면별 배치를 보는 크기: 좁은 화면 · 중간 화면 · 넓은 화면(좁은 창) · 넓은 화면(넉넉한 창) 둘
+const LAYOUT_SIZES = [[390, 844], [744, 1133], [1024, 768], [1180, 820], [1440, 900]];
+// 시연 자료에는 수료 요건(4강 이상)을 채운 참가자와 심화 선발자가 없다. 가상 참가자 6명에게 1~4강 출석과 선발 결과를 더한다.
+function addDemoGraduates() {
+  const key = 'psb_demo_seed_v1', data = JSON.parse(localStorage.getItem(key)), now = Date.now();
+  const ids = Object.keys(data.users).filter(uid => data.users[uid].approvalStatus === 'approved' && uid !== data.me.uid).slice(0, 6);
+  for (const uid of ids) {
+    for (const n of [1, 2, 3, 4]) data.attendance[`${n}_${uid}`] = { uid, lecture: n, method: 'qr', at: now };
+    data.deepApps[uid] = { uid, essay: '화면 시험용 지원서', theme: '기타', arrival: '아직 모름', status: 'selected', at: now - 86400000, decidedAt: now - 3600000 };
+  }
+  localStorage.setItem(key, JSON.stringify(data));
+  return { names: ids.map(uid => data.users[uid].name), selected: Object.values(data.deepApps).filter(app => app.status === 'selected').length };
 }
 
 function checkSheet(m, screen, where) {
@@ -393,9 +437,10 @@ for (const engine of engines) {
             const where = `${roleName} ${name}`;
             const m = await page.evaluate(measure);
             checkScreen(m, screen, where);
-            if (split && screen.size !== 'compact') {
+            const pair = typeof split === 'function' ? split(screen) : split;
+            if (pair && screen.size !== 'compact') {
               const s = await page.evaluate(measureSplit);
-              checkSplit(s, split, where);
+              checkSplit(s, pair, where);
               if (kind === 'detail') assert.ok(s.current && s.paneText, `${where}: 고른 항목이 목록에 표시되고 상세 칸에 내용이 보여야 함`);
             }
             if (kind === 'sheet' || (kind === 'detail' && screen.size === 'compact')) {
@@ -406,6 +451,7 @@ for (const engine of engines) {
               continue;
             }
             checkFrame(m, screen, role, where);
+            if (screen.size !== 'compact') checkNoGap(m, where);
             await shoot(page, engine, screen, `${roleName}-${name}`);
             // 긴 화면은 끝까지 내려도 넘치지 않는지 한 번 더
             const scrolled = await page.evaluate(() => { const view = document.querySelector('main#view'); if (view.scrollHeight <= view.clientHeight + 2) return false; view.scrollTop = view.scrollHeight; return true; });
@@ -728,6 +774,378 @@ for (const engine of engines) {
       await page.locator('.auth img.signature').waitFor();
       assert.deepEqual(errors, [], '앱 오류');
     } finally { await context.close(); }
+  });
+
+  // 화면별 배치 (계획(안) 4장): 중간 화면은 2열, 넓은 화면은 본문 칸이 넉넉하면(약 1,100px 이상의 창) 3열. 좁은 화면은 1.9.0의 구성 그대로다.
+  test(`${engine}: 참가자 화면은 화면 단계에 맞춰 놓인다 (홈·수강증·심화과정·나)`, async () => {
+    for (const [width, height] of LAYOUT_SIZES) {
+      const screen = { width, height, key: `${width}x${height}`, size: sizeClass(width) };
+      const { context, page, errors } = await enterDemo(engine, screen, 'p');
+      try {
+        await settle(page);
+        // ① 홈: 오늘 강의 → 수료까지 → 빠른 메뉴 → 새 소식 | 2열 카드 | 3열(오늘 강의 2칸 + 수료까지), 새 소식은 오른쪽 세로 칸
+        let where = `${screen.key} 홈`;
+        const home = await page.evaluate(measureBoxes, { hero: ':scope > .hero', progress: ':scope > .home-progress', group: ':scope > .home-main', news: ':scope > .news', survey: '.home-survey', quick: '.quick' });
+        const items = await page.locator('main#view .news [data-home-inbox]').count();
+        const roomy = home.bodyWidth >= ROOMY;
+        assert.equal(home.roomy, roomy, `${where}: 본문 칸 ${home.bodyWidth}px일 때 3열 배치 표시`);
+        assert.equal(roomy, width >= 1100, `${where}: 3열 배치는 약 1,100px 이상의 창에서만`);
+        if (screen.size !== 'expanded') {
+          assert.equal(home.group, null, `${where}: 좁은·중간 화면은 1.9.0과 같은 구성`);
+          assert.ok(items >= 1 && items <= 2, `${where}: 새 소식 ${items}건 (2건까지)`);
+          if (screen.size === 'medium') { sameTop(home.progress, home.survey, `${where}: 수료까지와 만족도 조사는 나란히`); leftOf(home.progress, home.survey, `${where}: 수료까지 | 만족도 조사`); }
+          else above(home.hero, home.progress, `${where}: 오늘 강의 아래에 수료까지`);
+        } else {
+          assert.ok(home.group, `${where}: 넓은 화면은 왼쪽 묶음이 있어야 함`);
+          assert.ok(items > 2 && items <= 5, `${where}: 새 소식 ${items}건 (넓은 화면은 5건까지)`);
+          if (roomy) {
+            assert.equal(home.columns, 3, `${where}: 3열`);
+            sameTop(home.hero, home.progress, `${where}: 오늘 강의와 수료까지의 위쪽 끝선`);
+            leftOf(home.hero, home.progress, `${where}: 오늘 강의(2칸) | 수료까지`);
+            near(home.hero.w, 2 * home.progress.w + GAP, `${where}: 오늘 강의는 2칸`, 2);
+            near(home.group.x, home.hero.x, `${where}: 왼쪽 묶음의 왼쪽 끝선`);
+            near(home.group.w, home.hero.w, `${where}: 왼쪽 묶음은 2칸`, 2);
+            near(home.news.x, home.progress.x, `${where}: 새 소식은 오른쪽 세로 칸`);
+            above(home.progress, home.news, `${where}: 수료까지 아래에 새 소식`);
+          } else {
+            for (const [name, b] of [['오늘 강의', home.hero], ['수료까지', home.progress], ['묶음', home.group], ['새 소식', home.news]]) near(b.w, home.bodyWidth, `${where}: ${name}은(는) 한 줄 전체`, 2);
+          }
+        }
+
+        // ② 수강증: QR은 인식할 수 있는 크기(180px 이상)이고, 중간·넓은 화면에서는 옆에 출석 도장이 온다 (QR은 360px까지)
+        where = `${screen.key} 수강증`;
+        await tab(page, 'att');
+        await settle(page);
+        const att = await page.evaluate(measureBoxes, { pass: ':scope > .att-pass', stamps: ':scope > .att-stamps', online: ':scope > .att-online', qr: '.att-pass .qr-pass' });
+        assert.ok(att.qr.w >= 180 && att.qr.w <= 360 + 1, `${where}: QR 폭 ${att.qr.w}px (180px 이상 360px 이하)`);
+        near(att.qr.w, att.qr.h, `${where}: QR은 정사각형`);
+        assert.ok(att.qr.x >= att.pass.x && att.qr.right <= att.pass.right + 1, `${where}: QR이 카드 안에 있어야 함`);
+        assert.ok(att.qr.y >= att.view.y && att.qr.bottom <= att.view.bottom + 1, `${where}: QR이 밀지 않고 한 화면에 다 보여야 함 (아래 ${att.qr.bottom} · 본문 아래 ${att.view.bottom})`);
+        if (screen.size === 'compact') above(att.pass, att.stamps, `${where}: 좁은 화면은 QR 아래에 출석 도장`);
+        else {
+          sameTop(att.pass, att.stamps, `${where}: QR과 출석 도장의 위쪽 끝선`);
+          leftOf(att.pass, att.stamps, `${where}: QR | 출석 도장`);
+          if (att.online) { near(att.online.x, att.stamps.x, `${where}: 온라인 출석은 출석 도장 아래`); above(att.stamps, att.online, `${where}: 출석 도장 아래에 온라인 출석`); }
+        }
+
+        // ②-2 과정(심화과정): 일정표의 동그라미는 날짜에만 그리고(세부 항목의 글자를 가리지 않게), 중간·넓은 화면에서는 날짜별로 나란히 놓는다
+        where = `${screen.key} 심화과정`;
+        await tab(page, 'sched');
+        await page.locator('[data-ssub="deep"]').click();
+        await settle(page);
+        const deep = await page.evaluate(() => {
+          const view = document.querySelector('main#view'), cs = getComputedStyle(view), list = view.querySelector('.timeline');
+          const box = el => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom }; };
+          // 그려지는 꾸밈(::before)은 content가 빈 글자("")이고, 그려지지 않으면 none(엔진에 따라 normal·빈 값)
+          const dotted = el => { const content = getComputedStyle(el, '::before').content; return !['none', 'normal', ''].includes(content); };
+          return {
+            bodyWidth: view.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+            cards: [...view.querySelectorAll(':scope > section')].map(box),
+            days: [...list.children].map(box), dayDots: [...list.children].map(dotted),
+            items: [...list.querySelectorAll('li li')].map(box), itemDots: [...list.querySelectorAll('li li')].map(dotted)
+          };
+        });
+        assert.equal(deep.days.length, 3, `${where}: 3일 일정`);
+        assert.ok(deep.dayDots.every(Boolean), `${where}: 날짜마다 동그라미가 있어야 함`);
+        assert.ok(deep.itemDots.length >= 9 && !deep.itemDots.some(Boolean), `${where}: 세부 항목에는 동그라미를 그리지 않아야 함 (시간의 첫 글자를 가림)`);
+        if (screen.size === 'compact') { above(deep.days[0], deep.days[1], `${where}: 좁은 화면은 날짜를 위아래로`); above(deep.days[1], deep.days[2], `${where}: 좁은 화면은 날짜를 위아래로`); }
+        else {
+          assert.equal(deep.cards.length, 2, `${where}: 일정 카드와 지원 카드`);
+          for (const card of deep.cards) near(card.w, deep.bodyWidth, `${where}: 카드는 한 줄 전체`, 2);
+          sameTop(deep.days[0], deep.days[1], `${where}: 1일차와 2일차의 위쪽 끝선`); sameTop(deep.days[1], deep.days[2], `${where}: 2일차와 3일차의 위쪽 끝선`);
+          leftOf(deep.days[0], deep.days[1], `${where}: 1일차 | 2일차`); leftOf(deep.days[1], deep.days[2], `${where}: 2일차 | 3일차`);
+          assert.ok(deep.days.every(day => day.w >= 170), `${where}: 날짜 칸 폭 ${deep.days.map(day => Math.round(day.w))} (170px 이상)`);
+        }
+        checkScreen(await page.evaluate(measure), screen, where);
+
+        // ③ 나: 중간 화면은 2열 카드, 넓은 화면은 왼쪽 묶음 메뉴 + 오른쪽 내용
+        where = `${screen.key} 나`;
+        await tab(page, 'me');
+        await settle(page);
+        const readMe = () => page.evaluate(() => {
+          const view = document.querySelector('main#view'), menu = view.querySelector(':scope > .side-menu'), body = view.querySelector(':scope > .side-body');
+          const box = el => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom }; };
+          return {
+            menu: box(menu), body: box(body), sticky: menu ? getComputedStyle(menu).position : '',
+            jumps: [...view.querySelectorAll('.side-menu [data-jump]')].map(b => b.dataset.jump),
+            sections: [...view.querySelectorAll('[data-sec]')].map(s => s.dataset.sec),
+            current: [...view.querySelectorAll('.side-menu [aria-current="true"]')].map(b => b.dataset.jump),
+            tall: [...view.querySelectorAll('.side-menu [data-jump]')].every(b => b.getBoundingClientRect().height >= 44)
+          };
+        });
+        const me = await readMe();
+        assert.equal(me.sections.length, 7, `${where}: 묶음 7개 (${me.sections})`);
+        if (screen.size !== 'expanded') assert.equal(me.menu, null, `${where}: 좁은·중간 화면에는 묶음 메뉴가 없어야 함`);
+        if (screen.size === 'medium') {
+          // 내 정보·수료증·설정은 한 줄 전체, 그 아래 개인정보와 약관 | 청년아카이브, 앱 정보 | 계정
+          const cards = await page.evaluate(measureBoxes, Object.fromEntries(me.sections.map(key => [key, `:scope > [data-sec="${key}"]`])));
+          for (const key of ['profile', 'cert', 'settings']) near(cards[key].w, cards.bodyWidth, `${where}: ${key} 묶음은 한 줄 전체`, 2);
+          sameTop(cards.legal, cards.archive, `${where}: 개인정보와 약관 · 청년아카이브의 위쪽 끝선`); leftOf(cards.legal, cards.archive, `${where}: 개인정보와 약관 | 청년아카이브`);
+          sameTop(cards.app, cards.account, `${where}: 앱 정보 · 계정의 위쪽 끝선`); leftOf(cards.app, cards.account, `${where}: 앱 정보 | 계정`);
+          above(cards.settings, cards.legal, `${where}: 설정 아래에 개인정보와 약관`); above(cards.legal, cards.app, `${where}: 개인정보와 약관 아래에 앱 정보`);
+        }
+        if (screen.size === 'expanded') {
+          assert.deepEqual(me.jumps, me.sections, `${where}: 왼쪽 메뉴의 항목과 순서는 오른쪽 내용의 묶음과 같아야 함`);
+          sameTop(me.menu, me.body, `${where}: 메뉴와 내용의 위쪽 끝선`);
+          leftOf(me.menu, me.body, `${where}: 왼쪽 메뉴 | 오른쪽 내용`);
+          assert.equal(me.sticky, 'sticky', `${where}: 메뉴는 내용을 밀어도 자리에 남아야 함`);
+          assert.ok(me.tall, `${where}: 메뉴 단추 높이 44px 이상`);
+          assert.ok(me.body.w <= 720 + 1, `${where}: 내용 폭 ${me.body.w}px (읽기 좋은 폭 720px까지)`);
+          assert.deepEqual(me.current, ['profile'], `${where}: 처음에는 첫 묶음에 표시`);
+          // 메뉴를 누르면 그 묶음으로 가고 초점도 옮겨 간다
+          await page.locator('.side-menu [data-jump="legal"]').click();
+          await page.waitForFunction(() => {
+            const section = document.querySelector('[data-sec="legal"]'), view = document.querySelector('main#view');
+            const top = section.getBoundingClientRect().top - view.getBoundingClientRect().top;
+            return top >= -1 && top < view.clientHeight / 2 && document.activeElement === section;
+          });
+          assert.deepEqual((await readMe()).current, ['legal'], `${where}: 누른 묶음에 표시`);
+          // 손으로 밀어 맨 위로 가면 표시도 따라온다 (누른 직후 0.8초 동안은 누른 묶음에 표시를 둔다)
+          await page.waitForTimeout(900);
+          await page.evaluate(() => { document.querySelector('main#view').scrollTop = 0; });
+          await page.waitForFunction(() => { const on = document.querySelectorAll('.side-menu [aria-current="true"]'); return on.length === 1 && on[0].dataset.jump === 'profile'; });
+          await page.evaluate(() => { const view = document.querySelector('main#view'); view.scrollTop = view.scrollHeight; });
+          await page.waitForFunction(() => { const on = document.querySelectorAll('.side-menu [aria-current="true"]'); return on.length === 1 && on[0].dataset.jump === 'account'; });
+        }
+        checkScreen(await page.evaluate(measure), screen, where);
+        assert.deepEqual(errors, [], '앱 오류');
+      } finally { await context.close(); }
+    }
+  });
+
+  test(`${engine}: 운영진 화면은 화면 단계에 맞춰 놓인다 (할 일·출석·심화 운영·수료증 발급 대장)`, async () => {
+    for (const [width, height] of LAYOUT_SIZES) {
+      const screen = { width, height, key: `${width}x${height}`, size: sizeClass(width) };
+      const compact = screen.size === 'compact', expanded = screen.size === 'expanded';
+      const { context, page, errors } = await enterDemo(engine, screen, 'a');
+      try {
+        const added = await page.evaluate(addDemoGraduates);
+        assert.equal(added.names.length, 6, '시험 자료: 가상 참가자 6명');
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.locator('nav.tabs [data-tab]').first().waitFor();
+        await page.locator('#splash').waitFor({ state: 'detached' });
+
+        // ① 할 일: 목록 + 통계 카드 | 할 일 + 통계 2열 | 할 일(왼쪽 2칸) + 강의별 출석 그래프(오른쪽)
+        let where = `${screen.key} 할 일`;
+        await tab(page, 'dash');
+        await settle(page);
+        const dash = await page.evaluate(measureBoxes, { todo: ':scope > .dash-todo', chart: ':scope > .dash-chart', stats: ':scope > .dash-stats', org: ':scope > .dash-org', out: ':scope > .dash-export' });
+        const roomy = dash.bodyWidth >= ROOMY;
+        assert.equal(dash.roomy, roomy, `${where}: 본문 칸 ${dash.bodyWidth}px일 때 3열 배치 표시`);
+        if (compact) { above(dash.todo, dash.chart, `${where}: 좁은 화면은 1열`); above(dash.chart, dash.stats, `${where}: 좁은 화면은 1열`); }
+        else {
+          assert.equal(dash.columns, roomy ? 3 : 2, `${where}: 본문 열 수`);
+          sameTop(dash.todo, dash.chart, `${where}: 할 일과 강의별 출석의 위쪽 끝선`);
+          leftOf(dash.todo, dash.chart, `${where}: 할 일 | 강의별 출석`);
+          near(dash.todo.w, roomy ? 2 * dash.chart.w + GAP : dash.chart.w, `${where}: 할 일 폭 (넉넉한 창은 2칸)`, 2);
+          near(dash.stats.x, dash.chart.x, `${where}: 통계는 강의별 출석 아래`);
+          above(dash.chart, dash.stats, `${where}: 강의별 출석 아래에 통계`);
+          leftOf(dash.org, dash.out, `${where}: 소속별 신청 | 자료 내보내기`);
+        }
+
+        // ② 출석: 스캐너 화면 가득 | 스캐너 + 최근 출석 2열 | 스캐너 + 최근 출석 + 회차별 집계 3칸
+        where = `${screen.key} 출석`;
+        await tab(page, 'scan');
+        await settle(page);
+        const scan = await page.evaluate(measureBoxes, { count: ':scope > .scan-count', card: ':scope > .scan-card', code: ':scope > .scan-code', recent: ':scope > .scan-recent' });
+        // 카메라 칸은 카메라를 켜기 전에는 숨겨져 있다. 폭만 재려고 잠깐 보이게 한다 (카메라는 켜지 않는다)
+        const reader = await page.evaluate(() => { const el = document.querySelector('#reader'); el.hidden = false; const b = el.getBoundingClientRect(); el.hidden = true; return { x: b.left, right: b.right, w: b.width }; });
+        assert.ok(reader.w > 0 && reader.w <= 520 + 1 && reader.x >= scan.card.x && reader.right <= scan.card.right + 1, `${where}: 스캐너 폭 ${reader.w}px는 카드 안, 520px까지`);
+        if (compact) { above(scan.count, scan.card, `${where}: 좁은 화면은 1열`); above(scan.card, scan.code, `${where}: 좁은 화면은 1열`); above(scan.code, scan.recent, `${where}: 좁은 화면은 1열`); }
+        else if (roomy) {
+          assert.equal(scan.columns, 3, `${where}: 3칸`);
+          sameTop(scan.card, scan.recent, `${where}: 스캐너와 최근 출석의 위쪽 끝선`);
+          sameTop(scan.card, scan.count, `${where}: 스캐너와 회차별 출석의 위쪽 끝선`);
+          leftOf(scan.card, scan.recent, `${where}: 스캐너 | 최근 출석`);
+          leftOf(scan.recent, scan.count, `${where}: 최근 출석 | 회차별 출석`);
+          near(scan.code.x, scan.count.x, `${where}: 확인 코드는 회차별 출석 아래`);
+          above(scan.count, scan.code, `${where}: 회차별 출석 아래에 확인 코드`);
+        } else {
+          near(scan.count.w, scan.bodyWidth, `${where}: 회차별 출석은 위에 한 줄 전체`, 2);
+          above(scan.count, scan.card, `${where}: 회차별 출석 아래에 스캐너`);
+          sameTop(scan.card, scan.recent, `${where}: 스캐너와 최근 출석의 위쪽 끝선`);
+          leftOf(scan.card, scan.recent, `${where}: 스캐너 | 최근 출석`);
+          near(scan.code.x, scan.card.x, `${where}: 확인 코드는 스캐너 아래`);
+          above(scan.card, scan.code, `${where}: 스캐너 아래에 확인 코드`);
+        }
+
+        // ③ 심화 운영: 점호 · 점호 명단 | 팀 편성·방 배정. 넓은 화면은 팀 편성·방 배정을 표로
+        where = `${screen.key} 심화 운영`;
+        await tab(page, 'course');
+        await page.locator('[data-csub="deepops"]').click();
+        await page.locator('main#view[data-sub="deepops"]').waitFor();
+        await settle(page);
+        const ops = await page.evaluate(measureBoxes, { roll: ':scope > .ops-roll', list: ':scope > .ops-rolllist', assign: ':scope > .ops-assign', table: '.ops-assign .table-wrap' });
+        const rows = { table: await page.locator('.assign-table tbody tr').count(), list: await page.locator('.assign-row').count(), team: await page.locator('[data-as-team]').count(), room: await page.locator('[data-as-room]').count() };
+        assert.equal(rows.team, added.selected, `${where}: 선발자마다 팀 고르기`);
+        assert.equal(rows.room, added.selected, `${where}: 선발자마다 방 칸`);
+        assert.deepEqual([rows.table, rows.list], expanded ? [added.selected, 0] : [0, added.selected], `${where}: 넓은 화면은 표, 그 밖에는 목록`);
+        if (compact) above(ops.roll, ops.list, `${where}: 좁은 화면은 1열`);
+        else {
+          sameTop(ops.roll, ops.assign, `${where}: 안전 점호와 팀 편성의 위쪽 끝선`);
+          leftOf(ops.roll, ops.assign, `${where}: 안전 점호 | 팀 편성·방 배정`);
+          near(ops.list.x, ops.roll.x, `${where}: 점호 명단은 안전 점호 아래`);
+          above(ops.roll, ops.list, `${where}: 안전 점호 아래에 점호 명단`);
+        }
+        // 팀과 방을 넣으면 표·목록 어느 쪽에서도 그대로 남는다
+        await page.locator('[data-as-team]').first().selectOption('2');
+        await page.waitForFunction(() => document.querySelector('[data-as-team]').value === '2');
+        await page.locator('[data-as-room]').first().fill('301호');
+        await page.locator('[data-as-room]').first().blur();
+        await page.waitForFunction(() => document.querySelector('[data-as-room]').value === '301호' && document.activeElement !== document.querySelector('[data-as-room]'));
+        assert.equal(await page.locator('[data-as-team]').first().inputValue(), '2', `${where}: 고른 팀`);
+        checkScreen(await page.evaluate(measure), screen, where);
+
+        // ④ 수료증 발급 대장: 요약(1.9.0) | 표 | 표 + 미리보기 칸
+        where = `${screen.key} 수료증 발급 대장`;
+        await page.locator('[data-csub="staffs"]').click();
+        await page.locator('main#view[data-sub="staffs"]').waitFor();
+        await settle(page);
+        const ledger = await page.evaluate(() => {
+          const view = document.querySelector('main#view'), wrap = view.querySelector('.sticky-table'), split = view.querySelector(':scope > .split');
+          return {
+            rows: view.querySelectorAll('#certList tr').length, picks: view.querySelectorAll('#certList [data-cert]').length, split: split ? split.dataset.split : '',
+            scrollX: wrap ? wrap.scrollWidth - wrap.clientWidth : 0, names: [...view.querySelectorAll('#certList th')].map(th => th.textContent.trim()),
+            heads: [...view.querySelectorAll('.sticky-table thead th')].map(th => th.textContent.trim())
+          };
+        });
+        if (compact) assert.deepEqual([ledger.rows, ledger.split], [0, ''], `${where}: 좁은 화면은 1.9.0과 같은 요약`);
+        else {
+          assert.equal(ledger.rows, 6, `${where}: 수료 요건을 채운 6명이 표에 보여야 함`);
+          assert.deepEqual(ledger.heads, ['이름', '수강번호', '출석', '대장'], `${where}: 표 머리글`);
+          assert.deepEqual([...ledger.names].sort(), [...added.names].sort(), `${where}: 표의 이름`);
+          assert.ok(ledger.scrollX <= 0, `${where}: 표가 좌우로 ${ledger.scrollX}px 넘침`);   // 840px 근처의 좁은 창에서는 표 안에서 밀고 이름 열이 고정된다(이 시험의 크기 밖)
+          assert.deepEqual([ledger.picks, ledger.split], expanded ? [6, 'cert'] : [0, ''], `${where}: 미리보기 칸은 넓은 화면에만`);
+        }
+        if (expanded) {
+          // 이름을 누르면 오른쪽에 수료증이 미리 보이고, 주소에 남는다. 수료식 전이라 잠긴 미리보기이고 진위 확인 QR은 없다.
+          let s = await page.evaluate(measureSplit);
+          checkSplit(s, 'cert', where);
+          assert.equal(s.current, '', `${where}: 처음에는 고른 참가자가 없어야 함`);
+          const name = ledger.names[1];
+          await page.locator('#certList [data-cert]').nth(1).click();
+          await page.locator('#detailPane .cert').waitFor();
+          await settle(page);
+          s = await page.evaluate(measureSplit);
+          checkSplit(s, 'cert', `${where} 미리보기`);
+          assert.ok(s.paneText.includes(name) && s.current.includes(name), `${where}: 고른 참가자 '${name}'의 수료증이 보여야 함 (${s.paneText.slice(0, 40)})`);
+          assert.match(s.hash, /^#course:staffs\/.+/, `${where}: 고른 참가자가 주소에 남아야 함`);
+          assert.equal(s.focus, 'detailPane', `${where}: 초점은 미리보기 칸으로`);
+          assert.deepEqual([await page.locator('#detailPane .cert.locked').count(), await page.locator('#detailPane .cert-qr').count()], [1, 0], `${where}: 수료식 전에는 잠긴 미리보기, QR 없음`);
+          await page.keyboard.press('Escape');
+          assert.equal(await page.evaluate(() => !!(document.activeElement && document.activeElement.dataset.cert)), true, `${where}: Esc를 누르면 표의 고른 줄로 돌아가야 함`);
+          checkScreen(await page.evaluate(measure), screen, `${where} 미리보기`);
+        }
+        assert.deepEqual(errors, [], '앱 오류');
+      } finally { await context.close(); }
+    }
+  });
+
+  // 심사 (계획(안) 4장·5장): 팀 하나씩 넘김 | 팀 목록 + 채점표 2분할 | 팀 목록 + 채점표 + 순위. 운영진의 넓은 화면에는 집계 표와 '크게 보기'
+  test(`${engine}: 심사는 팀 목록·채점표·순위를 나란히 보여 주고 집계 표가 한 화면에 들어온다`, async () => {
+    for (const [width, height] of LAYOUT_SIZES) for (const role of ['a', 'j']) {
+      const screen = { width, height, key: `${width}x${height}`, size: sizeClass(width) };
+      const compact = screen.size === 'compact', where = `${screen.key} ${role === 'a' ? '운영진' : '심사위원'} 심사`;
+      const { context, page, errors } = await enterDemo(engine, screen, role);
+      try {
+        if (role === 'a') { await tab(page, 'course'); await page.locator('[data-csub="judge"]').click(); }
+        await page.locator('main#view[data-sub="judge"]').waitFor();
+        await settle(page);
+        const read = () => page.evaluate(() => {
+          const view = document.querySelector('main#view'), cs = getComputedStyle(view), q = selector => view.querySelector(selector);
+          const box = el => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom }; };
+          const wrap = q('#tallyArea .table-wrap'), frozen = wrap && wrap.querySelector('tbody th');
+          return {
+            roomy: view.hasAttribute('data-roomy'), columns: cs.display === 'grid' ? cs.gridTemplateColumns.split(' ').length : 1,
+            bodyWidth: view.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+            select: !!q('#tSel'), teams: [...view.querySelectorAll('[data-jteam]')].map(b => b.dataset.jteam),
+            current: [...view.querySelectorAll('[data-jteam][aria-current="true"]')].map(b => b.dataset.jteam),
+            split: box(q(':scope > .split')), rank: box(q(':scope > .judge-rank')), tally: box(q(':scope > .judge-tally')),
+            groups: [...view.querySelectorAll('.rank-groups > *')].map(box),
+            tallyScroll: wrap ? wrap.scrollWidth - wrap.clientWidth : null, frozen: frozen ? getComputedStyle(frozen).position : '',
+            tallyHead: [...view.querySelectorAll('#tallyArea thead th')].map(th => th.textContent.trim()), tallyRows: view.querySelectorAll('#tallyArea tbody tr').length,
+            title: (q('#detailPane h2') || { textContent: '' }).textContent.trim(), bars: [...view.querySelectorAll('[data-ci]')].map(r => r.value),
+            save: q('#saveScore').textContent.trim(), pills: [...view.querySelectorAll('[data-jteam] .pill')].map(p => p.textContent.trim()),
+            focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName.toLowerCase() : ''
+          };
+        });
+        let j = await read();
+        if (compact) {
+          assert.ok(j.select && !j.teams.length && !j.split, `${where}: 좁은 화면은 1.9.0처럼 팀을 골라 하나씩 채점`);
+          assert.equal(j.tally, null, `${where}: 집계 표는 넓은 화면에만`);
+          await page.locator('#tSel').selectOption('3');
+          await page.waitForFunction(() => document.querySelector('#tSel').value === '3');
+        } else {
+          assert.equal(j.select, false, `${where}: 팀 고르기 칸 대신 팀 목록`);
+          assert.equal(j.teams.length, 10, `${where}: 팀 10개`);
+          assert.deepEqual(j.current, ['0'], `${where}: 처음에는 첫 팀`);
+          assert.equal(j.roomy, j.bodyWidth >= ROOMY, `${where}: 본문 칸 ${j.bodyWidth}px일 때 3열 배치 표시`);
+          assert.equal(j.groups.length, 2, `${where}: 예선 조별 순위 2개`);
+          if (j.roomy) {
+            assert.equal(j.columns, 3, `${where}: 3열`);
+            sameTop(j.split, j.rank, `${where}: 채점 칸과 순위의 위쪽 끝선`);
+            leftOf(j.split, j.rank, `${where}: 팀 목록·채점표 | 순위`);
+            above(j.groups[0], j.groups[1], `${where}: 오른쪽 좁은 칸의 조별 순위는 1열`);
+          } else {
+            above(j.split, j.rank, `${where}: 채점 칸 아래에 순위`);
+            near(j.rank.w, j.bodyWidth, `${where}: 순위는 한 줄 전체`, 2);
+            sameTop(j.groups[0], j.groups[1], `${where}: 조별 순위는 나란히`);
+            leftOf(j.groups[0], j.groups[1], `${where}: A조 | B조`);
+          }
+          if (role === 'a' && screen.size === 'expanded') {
+            // 집계 표: 10개 팀, 항목 4개 + 합계. 1180px부터는 좌우로 밀지 않고 다 보인다. 그보다 좁으면 표 안에서 밀고 팀 이름 열은 고정
+            assert.equal(j.tallyRows, 10, `${where}: 집계 표 10개 팀`);
+            assert.deepEqual(j.tallyHead, ['팀', '조', '심사', '독창성 (30)', '실현 가능성 (30)', '평화 가치 (25)', '발표 (15)', '합계 (100)', '결과'], `${where}: 집계 표 머리글`);
+            assert.equal(j.frozen, 'sticky', `${where}: 팀 이름 열 고정`);
+            near(j.tally.w, j.bodyWidth, `${where}: 집계 표는 한 줄 전체`, 2);
+            if (width >= 1180) assert.ok(j.tallyScroll <= 0, `${where}: 집계 표가 좌우로 ${j.tallyScroll}px 넘침`);
+            // 크게 보기: 화면 가득 창. 1180px부터는 10개 팀이 밀지 않고 한 화면에 들어온다
+            await page.locator('#tallyBig').click();
+            await page.locator('.sheet.full').waitFor();
+            await settle(page);
+            const big = await page.evaluate(() => {
+              const sheet = document.querySelector('.sheet.full'), wrap = sheet.querySelector('.table-wrap'), b = sheet.getBoundingClientRect();
+              return { x: b.left, y: b.top, right: b.right, bottom: b.bottom, scrollY: sheet.scrollHeight - sheet.clientHeight, scrollX: wrap.scrollWidth - wrap.clientWidth, rows: sheet.querySelectorAll('tbody tr').length, font: parseFloat(getComputedStyle(sheet.querySelector('td')).fontSize) };
+            });
+            assert.equal(big.rows, 10, `${where} 크게 보기: 10개 팀`);
+            assert.ok(big.x >= 0 && big.y >= 0 && big.right <= width && big.bottom <= height, `${where} 크게 보기: 창이 화면 안에 있어야 함`);
+            assert.ok(big.right - big.x >= width - 60, `${where} 크게 보기: 창 폭 ${big.right - big.x}px (화면 가득)`);
+            assert.ok(big.font >= 16, `${where} 크게 보기: 글자 ${big.font}px (16px 이상)`);
+            if (width >= 1180) assert.deepEqual([big.scrollX <= 0, big.scrollY <= 0], [true, true], `${where} 크게 보기: 10개 팀·5개 점수 열이 스크롤 없이 한 화면에 (좌우 ${big.scrollX}px · 위아래 ${big.scrollY}px)`);
+            await page.keyboard.press('Escape');
+            await page.locator('.sheet').waitFor({ state: 'detached' });
+          } else assert.equal(j.tally, null, `${where}: 집계 표는 운영진의 넓은 화면에만`);
+          // 팀을 누르면 오른쪽 채점표가 그 팀으로 바뀐다
+          await page.locator('[data-jteam="3"]').click();
+          await page.waitForFunction(() => document.querySelector('[data-jteam="3"]').getAttribute('aria-current') === 'true');
+          j = await read();
+          assert.ok(j.title.startsWith('4팀'), `${where}: 채점표 제목 '${j.title}'`);
+          assert.deepEqual(j.current, ['3'], `${where}: 고른 팀 표시`);
+          assert.equal(j.focus, 'detailPane', `${where}: 초점은 채점표로`);
+        }
+        // 점수를 바꿔 저장하면 채점표에 그 값이 남는다 (저장 뒤 예전 값으로 되돌아가 보이지 않는다)
+        await page.locator('[data-ci="0"]').fill('25');
+        await page.locator('#saveScore').click();
+        await page.waitForFunction(() => document.querySelector('#saveScore').textContent.includes('고쳐'));
+        await settle(page);
+        j = await read();
+        assert.equal(j.bars[0], '25', `${where}: 저장한 점수가 채점표에 남아야 함`);
+        assert.equal(j.save, '점수 고쳐 저장', `${where}: 저장 단추 글자`);
+        if (!compact) assert.equal(j.pills[3], '채점함', `${where}: 팀 목록의 채점 표시`);
+        else assert.ok((await page.locator('#tSel option:checked').textContent()).trim().endsWith('✓'), `${where}: 팀 선택 상자의 채점 표시`);
+        // 예선·본선 단추를 눌러도 초점이 그 단추에 남는다
+        // 본선: 예선을 통과한 4팀만
+        await page.locator('[data-round="본선"]').focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelector('[data-round="본선"]').getAttribute('aria-pressed') === 'true');
+        await settle(page);
+        assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.dataset.round), '본선', `${where}: 본선 단추에 초점이 남아야 함`);
+        j = await read();
+        if (!compact) assert.equal(j.teams.length, 4, `${where}: 본선은 4팀`);
+        checkScreen(await page.evaluate(measure), screen, `${where} 본선`);
+        assert.deepEqual(errors, [], '앱 오류');
+      } finally { await context.close(); }
+    }
   });
 
   // 화면이 낮은 가로 휴대폰: 왼쪽 메뉴가 화면보다 길면 메뉴 안에서 밀어 모든 단추에 닿을 수 있어야 한다

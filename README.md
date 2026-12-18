@@ -62,6 +62,10 @@ android/  ios/       Capacitor로 만든 네이티브 앱 프로젝트
 
 안드로이드 APK 바로 받기, 아이폰 설치(Xcode·TestFlight) 방법은 [docs/TESTING.md](docs/TESTING.md)에 있습니다.
 
+## 화면 크기별 배치 (반응형)
+
+휴대폰·태블릿·PC 화면 폭에 따라 메뉴와 본문 배치가 3단계로 바뀝니다. 단계 기준, 화면 규칙(CSS) 3층 구조, 8개 화면 폭 자동 시험(`npm run test:responsive`) 방법은 [docs/RESPONSIVE.ko.md](docs/RESPONSIVE.ko.md)에 있습니다.
+
 ## 안드로이드
 
 - `main`에 올릴 때마다 GitHub Actions가 **시험용 APK**를 만듭니다: 저장소 > Actions > 「안드로이드 앱 빌드」 > 최신 실행 > Artifacts.

@@ -1,5 +1,5 @@
 // 심화과정 해커톤 순위와 시상(안) 계산 — 화면과 분리해 시험할 수 있게 둔다
-import { TEAMS, PRELIM_GROUPS, FINALISTS_PER_GROUP, AWARDS } from "./config.js";
+import { TEAMS, PRELIM_GROUPS, FINALISTS_PER_GROUP, AWARDS, CRITERIA } from "./config.js";
 
 const teamIndex = t => (typeof t === "number" ? t : TEAMS.indexOf(t));
 const total = crit => (Array.isArray(crit) ? crit : Object.values(crit || {})).reduce((a, b) => a + (+b || 0), 0);
@@ -9,6 +9,16 @@ export function teamTotals(scores, round) {
   return TEAMS.map((name, i) => {
     const sc = scores.filter(s => s.round === round && teamIndex(s.team) === i);
     return { i, name, k: sc.length, avg: sc.length ? sc.reduce((a, s) => a + total(s.crit), 0) / sc.length : 0 };
+  });
+}
+
+// 라운드별 팀의 항목별 평균(심사 기준 순서)과 합계 평균. 집계 표에 쓴다. 점수가 없는 팀은 k = 0
+export function teamCriteria(scores, round) {
+  const values = crit => (Array.isArray(crit) ? CRITERIA.map((_, c) => +crit[c] || 0) : CRITERIA.map(c => +(crit || {})[c.k] || 0));
+  return TEAMS.map((name, i) => {
+    const sc = scores.filter(s => s.round === round && teamIndex(s.team) === i);
+    const crit = CRITERIA.map((_, c) => (sc.length ? sc.reduce((a, s) => a + values(s.crit)[c], 0) / sc.length : 0));
+    return { i, name, k: sc.length, crit, avg: sc.length ? sc.reduce((a, s) => a + total(s.crit), 0) / sc.length : 0 };
   });
 }
 

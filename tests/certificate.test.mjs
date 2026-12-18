@@ -17,7 +17,8 @@ test('certificate prints at A4 portrait and carries no QR', () => {
   const app = readFileSync(new URL('../www/js/app.js', import.meta.url), 'utf8');
   const cert = app.slice(app.indexOf('function certHtml'), app.indexOf('function printCert'));
   assert.doesNotMatch(cert, /qrSvg|cert-qr/);
-  const css = readFileSync(new URL('../www/css/shell.css', import.meta.url), 'utf8');
+  // 2.0.0 화면 규칙 3층에서는 인쇄 규칙이 배치 층(css/layout.css)에 있다
+  const css = readFileSync(new URL('../www/css/layout.css', import.meta.url), 'utf8');
   assert.match(css, /@page\{size:A4 portrait;margin:0\}/);
   assert.match(css, /#printHost \.cert\{[^}]*width:210mm;height:297mm/);
 });

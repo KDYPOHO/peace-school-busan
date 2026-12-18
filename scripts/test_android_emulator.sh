@@ -46,6 +46,20 @@ if [[ "$status" -ne 0 ]]; then
   timeout 15s adb logcat -d -t 1000 >"$evidence/device-logcat.log" 2>&1 || true
   if [[ "$status" -eq 124 || "$status" -eq 137 ]]; then
     echo "::error::Android API $api instrumentation exceeded four minutes. See android-emulator-evidence."
+    # 멈춘 앱의 스레드 상태를 작업 기록에 바로 남겨 원인을 볼 수 있게 한다
+    echo "::group::Android API $api hang diagnostics"
+    timeout 20s adb root >/dev/null 2>&1 || true
+    sleep 2
+    app_pid=$(timeout 10s adb shell pidof kr.busan.peaceschool 2>/dev/null | tr -d '\r' || true)
+    echo "app pid: ${app_pid:-none}"
+    timeout 10s adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|mFocusedActivity|ANR' || true
+    if [[ -n "$app_pid" ]]; then
+      timeout 10s adb shell kill -3 "$app_pid" >/dev/null 2>&1 || true
+      sleep 4
+      timeout 20s adb shell cat /data/anr/traces.txt 2>/dev/null | sed -n '1,220p' || true
+    fi
+    timeout 15s adb logcat -d -t 400 2>/dev/null | grep -iE 'chromium|console|AndroidRuntime|ANR|TestRunner|Capacitor|WebView|swiftshader|EGL|FATAL' | tail -150 || true
+    echo "::endgroup::"
   fi
 fi
 if [[ -d app/build/outputs/androidTest-results/connected ]]; then

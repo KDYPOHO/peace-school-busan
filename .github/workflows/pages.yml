@@ -22,6 +22,7 @@ jobs:
       - run: npm run build:web
         env:
           PSB_BUILD_MODE: production
+          PSB_WEB_PUSH_KEY: ${{ vars.PSB_WEB_PUSH_KEY }}
       - run: mkdir -p _site && cp -R www/. _site/
       # 간담회 시연용: 서버 연결 없이 가상 자료로만 동작하는 사본 (/demo/)
       - run: npm run build:web && mkdir -p _site/demo && cp -R www/. _site/demo/

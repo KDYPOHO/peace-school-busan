@@ -9,7 +9,8 @@ if (mode === 'production') {
   if (config.projectId !== 'kdypoho' || config.appId !== '1:701264486422:web:a6a02a8e45d5a610fb5537' || !config.apiKey || !config.authDomain) {
     throw new Error('The JSON must match the registered Busan Peace School Firebase Web app.');
   }
-  settings = { mode, firebase: config };
+  // 웹 알림 공개 열쇠(VAPID, 공개해도 되는 값): GitHub 저장소 변수 PSB_WEB_PUSH_KEY. 없으면 앱이 알림 켜기 단추를 숨김
+  settings = { mode, firebase: config, webPushKey: String(process.env.PSB_WEB_PUSH_KEY || '').trim() };
 } else if (mode === 'staging') {
   const projectId = process.env.PSB_STAGING_PROJECT_ID;
   const config = JSON.parse(process.env.PSB_STAGING_FIREBASE_CONFIG || '{}');
@@ -31,7 +32,7 @@ await Promise.all([
     external: ['../vendor/firebase.js', '../vendor/qr.js', '../vendor/runtime.js'],
     outfile: 'www/vendor/app.js' }),
   build({ ...options, stdin: {
-    contents: `export { initializeApp } from 'firebase/app'; export * as Auth from 'firebase/auth'; export * as Firestore from 'firebase/firestore';`,
+    contents: `export { initializeApp } from 'firebase/app'; export * as Auth from 'firebase/auth'; export * as Firestore from 'firebase/firestore'; export * as Messaging from 'firebase/messaging';`,
     resolveDir: process.cwd()
   }, outfile: 'www/vendor/firebase.js' }),
   build({ ...options, stdin: {

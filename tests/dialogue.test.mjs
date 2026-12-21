@@ -109,3 +109,12 @@ test("2.1.0 결과보고서: 공개된 정리문만 본문에, 리허설 표시,
   assert.match(t, /① 토론 주제가 의미 있었다: 5\.0점/);
   assert.match(t, /응답 1명 \(배정 인원 대비 33%\)/);
 });
+
+test("2.1.0 입장 인원으로 예상 테이블 수: 주제당 1개, 10명 넘으면 나눔", async () => {
+  const { tableForecast, checkinCodeOk } = await import("../www/js/dialogue.js");
+  assert.equal(tableForecast(0), 0);
+  assert.equal(tableForecast(36), 6);
+  assert.equal(tableForecast(60), 6);
+  assert.equal(tableForecast(61), 12);
+  assert.ok(checkinCodeOk("0412") && !checkinCodeOk("12a4") && !checkinCodeOk("123"));
+});

@@ -149,7 +149,7 @@ const pct = (a, b) => (b ? Math.round(a / b * 100) : 0);
 
 // 사회적 대화 결과보고서 초안(공문서체 개조식). 앱에 쌓인 숫자로 채우고 담당자가 검토 후 확정
 // 공개(published)된 정리문만 본문에 넣음. 초안·확인 단계 정리문은 상태만 적음
-export function dialogueReport({ title = "사회적 대화", date = "", state = {}, topics = [], tables = [], assign = {}, members = 0, summaries = [], opinions = {}, surveys = [], notes = {} }) {
+export function dialogueReport({ title = "사회적 대화", date = "", state = {}, topics = [], tables = [], assign = {}, members = 0, checkins = 0, summaries = [], opinions = {}, surveys = [], notes = {} }) {
   const byId = fromPairs(topics.map(t => [t.id, t]));
   const name = id => byId[id]?.title || "(삭제된 주제)";
   const sorted = sortTopics(topics), fixed = sorted.filter(t => t.kind === "fixed"), choice = sorted.filter(t => t.kind === "choice");
@@ -167,6 +167,7 @@ export function dialogueReport({ title = "사회적 대화", date = "", state = 
   lines.push("");
   lines.push("1. 참가 현황");
   lines.push(` - 참여 자격(승인·인증 자문위원): ${members}명`);
+  lines.push(` - 현장 입장 확인: ${checkins ? `${checkins}명` : "기록 없음"}`);
   lines.push(` - 현장 투표 참여: ${state.voters || 0}명 (참여율 ${pct(state.voters || 0, members)}%)`);
   lines.push(` - 테이블 배정: ${seated}명, 테이블 ${tables.length}개`);
   lines.push("");
@@ -201,3 +202,10 @@ export function dialogueReport({ title = "사회적 대화", date = "", state = 
   lines.push("※ 정성 평가, 사진, 개선 사항은 담당자가 덧붙여 주세요. 발언자 이름·소속은 적지 않음");
   return lines.join("\n");
 }
+
+// 2.1.0 행사 당일 자동화: 현장 입장 인원으로 테이블 수 미리 계산(주제당 1개, 한 테이블 10명 넘으면 나눔)
+export function tableForecast(count, topics = 6, tableMax = DIALOGUE.tableMax) {
+  if (!count || !topics) return 0;
+  return topics * Math.max(1, Math.ceil(Math.ceil(count / topics) / tableMax));
+}
+export const checkinCodeOk = c => /^\d{4}$/.test(String(c || ""));

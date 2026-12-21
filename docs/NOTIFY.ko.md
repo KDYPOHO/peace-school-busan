@@ -8,7 +8,7 @@
 | --- | --- |
 | 무엇을 | ① 예약 공지 게시 ② 새 공지·문의 답변·가입 심사 결과 휴대폰 알림 |
 | 언제 | 30분마다(GitHub 사정으로 더 늦을 수 있음). 급한 안내는 앱 공지로 바로 올림 |
-| 어디서 | 비공개 저장소 `KDYPOHO/peace-school-backup`의 GitHub Actions(무료 실행 시간 월 2,000분 안, 추정) |
+| 어디서 | 공개 저장소 `KDYPOHO/peace-school-busan`의 GitHub Actions `30분 알림`(공개 저장소라 실행 시간 무료). 2026. 12. 21. 비공개 저장소에서는 예약 실행이 붙지 않아 옮김 |
 | 받는 곳 | 웹(안드로이드 크롬·PC 브라우저). 아이폰은 사파리에서 '홈 화면에 추가'한 앱에서만(iOS 16.4 이상). 앱 설치판(안드로이드·iOS) 알림은 다음 판 |
 | 알림 문구 | "새 공지: 제목", "문의에 답변이 왔어요", "가입 심사 결과가 나왔어요"처럼 이름·문의 내용 없이 |
 | 기기 정보 | 알림 주소(토큰)만 `pushDevices`에 저장. 본인만 쓰고 지우며 운영진도 못 봄. 알림을 끄거나 탈퇴하면 지움 |
@@ -27,7 +27,9 @@
   - 백업용 읽기 전용 계정과 따로 만듦(한 열쇠가 새도 피해를 줄임)
   - 키 → JSON 키 만들기 → 내용 전체를 다음 단계에 넣고 받은 파일은 바로 지움
 
-③ **비공개 저장소 비밀 값**: `KDYPOHO/peace-school-backup` → Settings → Secrets and variables → Actions → **Secrets** → `FIREBASE_NOTIFY_ACCOUNT`
+③ **발송 비밀 값**: 공개 저장소 `KDYPOHO/peace-school-busan` → Settings → Secrets and variables → Actions → **Secrets** → `FIREBASE_NOTIFY_ACCOUNT`
+  - Secrets 값은 저장소가 공개여도 밖에 보이지 않고, 남이 보낸 PR(포크)에서는 쓰이지 않음
+  - 옮기기 전 비공개 저장소 `KDYPOHO/peace-school-backup`에 넣었던 값은 새 열쇠가 잘 돌면 지우고, 옛 키도 Google Cloud에서 지움
   - 비밀 값이 없으면 발송은 오류 없이 건너뜀(그동안 예약 공지는 운영진 앱이 대신 올림)
 
 ④ **알림 켜기 단추 보이기**: 공개 저장소 `KDYPOHO/peace-school-busan` → Settings → Secrets and variables → Actions → **Variables** → `PSB_PUSH_READY` 값 `true` → 다음 웹 배포부터 '나' 탭에 「휴대폰 알림」이 보임

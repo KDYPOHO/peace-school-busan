@@ -1,0 +1,43 @@
+# 한반도 평화 학교 앱: 30분마다 예약 공지 게시 + 휴대폰 알림
+# 2026. 12. 21. 비공개 저장소(peace-school-backup)에서는 예약 실행이 붙지 않아 이 저장소로 옮김. 설정 방법: docs/NOTIFY.ko.md
+name: 30분 알림
+on:
+  schedule:
+    - cron: "7,37 * * * *"   # 매시 7분·37분(정각 혼잡을 피함). GitHub 사정으로 늦을 수 있음
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: notify
+  cancel-in-progress: false
+jobs:
+  notify:
+    # 포크 저장소에서는 돌지 않음
+    if: github.repository == 'KDYPOHO/peace-school-busan'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 비밀 값 확인
+        id: ready
+        env:
+          SA: ${{ secrets.FIREBASE_NOTIFY_ACCOUNT }}
+        run: |
+          if [ -n "$SA" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::비밀 값 FIREBASE_NOTIFY_ACCOUNT가 아직 없어 이번 발송을 건너뜀"; fi
+      - name: 알림 프로그램 받기
+        if: steps.ready.outputs.ok == 'true'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/backup
+            tools/notify
+      - uses: actions/setup-node@v4
+        if: steps.ready.outputs.ok == 'true'
+        with:
+          node-version: 22
+      - name: 예약 공지 게시·알림 보내기(건수만 기록)
+        if: steps.ready.outputs.ok == 'true'
+        env:
+          FIREBASE_NOTIFY_ACCOUNT: ${{ secrets.FIREBASE_NOTIFY_ACCOUNT }}
+        run: node tools/notify/notify.mjs

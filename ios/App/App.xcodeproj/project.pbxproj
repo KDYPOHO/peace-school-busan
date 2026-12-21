@@ -14,13 +14,20 @@
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
+		5A1F00000000000000000007 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 5A1F00000000000000000006 /* GoogleService-Info.plist */; };
 		A084ECDBA7D38E1E42DFC39D /* Pods_App.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AF277DCFFFF123FFC6DF26C7 /* Pods_App.framework */; };
 		ABB43758A936606564E13825 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42BFD52769363D9334F50850 /* SceneDelegate.swift */; };
+		5A1F00000000000000000002 /* PsbPushPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1F00000000000000000001 /* PsbPushPlugin.swift */; };
+		5A1F00000000000000000004 /* MainViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1F00000000000000000003 /* MainViewController.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		42BFD52769363D9334F50850 /* SceneDelegate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		5A1F00000000000000000001 /* PsbPushPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PsbPushPlugin.swift; sourceTree = "<group>"; };
+		5A1F00000000000000000003 /* MainViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MainViewController.swift; sourceTree = "<group>"; };
+		5A1F00000000000000000005 /* App.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
+		5A1F00000000000000000006 /* GoogleService-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -86,6 +93,10 @@
 				50B271D01FEDC1A000F3C39B /* public */,
 				42BFD52769363D9334F50850 /* SceneDelegate.swift */,
 				AEDF3F6115579B816E7616C4 /* App-Catalyst.entitlements */,
+				5A1F00000000000000000005 /* App.entitlements */,
+				5A1F00000000000000000006 /* GoogleService-Info.plist */,
+				5A1F00000000000000000001 /* PsbPushPlugin.swift */,
+				5A1F00000000000000000003 /* MainViewController.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -162,6 +173,7 @@
 			files = (
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
 				50B271D11FEDC1A000F3C39B /* public in Resources */,
+				5A1F00000000000000000007 /* GoogleService-Info.plist in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				504EC30D1FED79650016851F /* Main.storyboard in Resources */,
@@ -214,6 +226,8 @@
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				ABB43758A936606564E13825 /* SceneDelegate.swift in Sources */,
+				5A1F00000000000000000002 /* PsbPushPlugin.swift in Sources */,
+				5A1F00000000000000000004 /* MainViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -352,6 +366,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CAPACITOR_DEBUG = true;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = App/App.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "App/App-Catalyst.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 24;
@@ -377,6 +392,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CAPACITOR_DEBUG = false;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = App/App.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "App/App-Catalyst.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 24;

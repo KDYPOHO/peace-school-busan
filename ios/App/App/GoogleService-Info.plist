@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CLIENT_ID</key>
+	<string>701264486422-fhph2pkj04kj7jmovkb8snknufhp3r9q.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.701264486422-fhph2pkj04kj7jmovkb8snknufhp3r9q</string>
+	<key>API_KEY</key>
+	<string>AIzaSyBbPQhube8dSgKFxtdJPTXjY5eopDVL8X8</string>
+	<key>GCM_SENDER_ID</key>
+	<string>701264486422</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>kr.busan.peaceschool</string>
+	<key>PROJECT_ID</key>
+	<string>kdypoho</string>
+	<key>STORAGE_BUCKET</key>
+	<string>kdypoho.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false></false>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false></false>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true></true>
+	<key>IS_GCM_ENABLED</key>
+	<true></true>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true></true>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:701264486422:ios:d1b492eb50c8a288fb5537</string>
+</dict>
+</plist>

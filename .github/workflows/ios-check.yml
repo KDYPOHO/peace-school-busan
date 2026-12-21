@@ -1,0 +1,44 @@
+# 아이폰 앱(iOS·Mac Catalyst) 빌드 검사: 서명 없이 컴파일만 확인(공개 저장소의 macOS 실행기는 무료)
+# 실제 기기 설치·알림 수신은 맥북 Xcode에서 확인(docs/NOTIFY.ko.md 4장)
+name: 아이폰 앱 빌드 검사
+on:
+  pull_request:
+    paths: ["ios/**", "www/**", "package*.json", "capacitor.config.json", ".github/workflows/ios-check.yml"]
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios-check.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: 공통 웹 파일 생성(개발용)
+        run: |
+          PSB_BUILD_MODE=development npm run build:web
+          npx cap sync ios
+      - name: iPhone 시뮬레이터용 빌드
+        run: |
+          xcodebuild -version
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" \
+            CODE_SIGNING_ALLOWED=NO build -quiet
+      - name: iPhone 기기용 빌드(서명 없이)
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" \
+            CODE_SIGNING_ALLOWED=NO build -quiet
+      - name: Mac Catalyst 빌드
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath "$RUNNER_TEMP/catalyst" \
+            CODE_SIGNING_ALLOWED=NO build -quiet

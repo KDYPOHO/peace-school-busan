@@ -369,7 +369,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = App/App.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "App/App-Catalyst.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
 				DEVELOPMENT_TEAM = 9SHB5A798K;
 				INFOPLIST_FILE = App/Info.plist;
@@ -395,7 +395,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = App/App.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "App/App-Catalyst.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
 				DEVELOPMENT_TEAM = 9SHB5A798K;
 				INFOPLIST_FILE = App/Info.plist;

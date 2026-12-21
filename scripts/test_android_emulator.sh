@@ -40,12 +40,15 @@ fi
 cd android
 rm -rf app/build/outputs/androidTest-results/connected
 status=0
-timeout --kill-after=15s 240s ./gradlew :app:connectedDebugAndroidTest --no-daemon \
+# Android 7.0(API 24)은 소프트웨어 에뮬레이터라 느려서, 두 시험이 모두 통과한 뒤에도 4분을 넘겨 끊긴 일이 있음
+# (12. 21. PR #33: "2 tests, 0 failed"를 찍은 직후 시간 초과). 그래서 7.0만 7분까지 기다림
+limit=240; [[ "$api" == "24" ]] && limit=420
+timeout --kill-after=15s "${limit}s" ./gradlew :app:connectedDebugAndroidTest --no-daemon \
   -Pandroid.testInstrumentationRunnerArguments.class=kr.busan.peaceschool.AppLaunchTest || status=$?
 if [[ "$status" -ne 0 ]]; then
   timeout 15s adb logcat -d -t 1000 >"$evidence/device-logcat.log" 2>&1 || true
   if [[ "$status" -eq 124 || "$status" -eq 137 ]]; then
-    echo "::error::Android API $api instrumentation exceeded four minutes. See android-emulator-evidence."
+    echo "::error::Android API $api instrumentation exceeded ${limit} seconds. See android-emulator-evidence."
     # 멈춘 앱의 스레드 상태를 작업 기록에 바로 남겨 원인을 볼 수 있게 한다
     echo "::group::Android API $api hang diagnostics"
     timeout 20s adb root >/dev/null 2>&1 || true

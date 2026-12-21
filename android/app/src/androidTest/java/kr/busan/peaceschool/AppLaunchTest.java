@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.os.SystemClock;
+import android.util.Log;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -186,6 +187,8 @@ public class AppLaunchTest {
     static void assertEventually(ActivityScenario<MainActivity> scenario, String description, String condition, long timeoutMs)
         throws InterruptedException {
         long deadline = SystemClock.elapsedRealtime() + timeoutMs;
+        // 멈춤 원인 추적용: 어느 단계에서 멈췄는지 기기 기록(logcat)에 남김
+        Log.i("PSB-QA", "wait: " + description);
         do {
             if ("true".equals(evaluate(scenario, "Boolean(" + condition + ")"))) return;
             SystemClock.sleep(250);
@@ -206,6 +209,7 @@ public class AppLaunchTest {
         throws InterruptedException {
         CountDownLatch callback = new CountDownLatch(1);
         AtomicReference<String> value = new AtomicReference<>();
+        Log.i("PSB-QA", "eval: " + script.trim().replace('\n', ' ').substring(0, Math.min(90, script.trim().length())));
         scenario.onActivity(activity -> activity.getBridge().getWebView().evaluateJavascript(script, response -> {
             value.set(response);
             callback.countDown();

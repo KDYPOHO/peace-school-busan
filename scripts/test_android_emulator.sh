@@ -61,7 +61,8 @@ if [[ "$status" -ne 0 ]]; then
       sleep 4
       timeout 20s adb shell cat /data/anr/traces.txt 2>/dev/null | sed -n '1,220p' || true
     fi
-    timeout 15s adb logcat -d -t 400 2>/dev/null | grep -iE 'chromium|console|AndroidRuntime|ANR|TestRunner|Capacitor|WebView|swiftshader|EGL|FATAL' | tail -150 || true
+    # 7.0 에뮬레이터는 eglCodecCommon 줄이 초당 수십 개 찍혀 다른 기록을 밀어내므로 빼고 봄
+    timeout 20s adb logcat -d -t 20000 2>/dev/null | grep -v 'eglCodecCommon' | grep -iE 'PSB-QA|chromium|console|AndroidRuntime|ANR|TestRunner|Capacitor|WebView|FATAL|Choreographer' | tail -150 || true
     echo "::endgroup::"
   fi
 fi

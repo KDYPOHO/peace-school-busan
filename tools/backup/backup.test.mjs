@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createPublicKey, createVerify, generateKeyPairSync } from "node:crypto";
-import { decrypt, dumpAll, encrypt, keepLatest, makeKeys, signJwt, summarize } from "./lib.mjs";
+import { decrypt, dumpAll, encrypt, keepLatest, makeKeys, readPublicKey, signJwt, summarize } from "./lib.mjs";
 
 test("암호화한 백업은 맞는 비밀 열쇠·암호로만 열림", () => {
   const { publicKey, privateKey } = makeKeys("시험용-암호-1234567");
@@ -54,4 +54,17 @@ test("최근 8개만 남기고 오래된 백업을 지움", () => {
   const names = Array.from({ length: 10 }, (_, i) => `2027-0${Math.floor(i / 5) + 1}-1${i % 5}.backup.json`).concat(["README.md"]);
   const { keep, drop } = keepLatest(names, 8);
   assert.equal(keep.length, 8); assert.deepEqual(drop, ["2027-01-10.backup.json", "2027-01-11.backup.json"]);
+});
+
+test("공개 열쇠는 줄바꿈이 빠져도 읽고, 비밀 열쇠나 엉뚱한 값은 백업 전에 막음", () => {
+  const { publicKey, privateKey } = makeKeys("correct horse battery");
+  const oneLine = publicKey.replace(/\n/g, " ");
+  const bodyOnly = publicKey.replace(/-----[A-Z ]+-----/g, "").trim();
+  for (const v of [publicKey, oneLine, bodyOnly, publicKey.replace(/\n/g, "\r\n")]) {
+    const txt = decrypt(encrypt({ ok: 1 }, v), privateKey, "correct horse battery");
+    assert.deepEqual(txt, { ok: 1 });
+  }
+  assert.throws(() => readPublicKey(privateKey), /비밀 열쇠/);
+  assert.throws(() => readPublicKey('{"type":"service_account"}'), /공개 열쇠 모양이 아니에요/);
+  assert.throws(() => readPublicKey(""), /비어/);
 });

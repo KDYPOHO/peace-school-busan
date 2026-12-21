@@ -10,8 +10,22 @@ export const ALG = "RSA-OAEP-256+A256GCM";
 
 // ───────── 암호화: 파일마다 새 AES-256-GCM 열쇠, 그 열쇠는 사무처 공개 열쇠(RSA-OAEP-SHA256)로 감쌈 ─────────
 // 비밀 열쇠(복호화용)는 사무처 PC에만 있고, GitHub에는 공개 열쇠만 둠
+// 비밀 값으로 붙여 넣은 공개 열쇠를 읽음. 줄바꿈이 빠지거나 머리줄 없이 붙여 넣은 경우도 받아 주고,
+// 비밀 열쇠를 잘못 넣었거나 다른 내용이면 백업 전에 쉬운 말로 멈춤(자료를 받기 전에 확인)
+export function readPublicKey(text) {
+  const t = String(text || "").replace(/\r/g, "").trim();
+  if (!t) throw new Error("BACKUP_PUBLIC_KEY가 비어 있어요");
+  if (/PRIVATE KEY/.test(t)) throw new Error("BACKUP_PUBLIC_KEY에 비밀 열쇠(backup-private.pem)가 들어 있어요. 비밀 값을 지우고 backup-public.pem 내용으로 다시 넣고, 비밀 열쇠는 새로 만드는 것이 안전해요");
+  const body = t.replace(/-----(BEGIN|END) [A-Z ]+-----/g, "").replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/=]{200,}$/.test(body)) throw new Error("BACKUP_PUBLIC_KEY가 공개 열쇠 모양이 아니에요. backup-public.pem 내용 전체('-----BEGIN PUBLIC KEY-----'부터 끝줄까지)를 다시 넣어 주세요");
+  const pem = `-----BEGIN PUBLIC KEY-----\n${body.match(/.{1,64}/g).join("\n")}\n-----END PUBLIC KEY-----\n`;
+  let key;
+  try { key = createPublicKey(pem); } catch (e) { throw new Error("BACKUP_PUBLIC_KEY를 공개 열쇠로 읽지 못했어요. backup-public.pem 내용 전체를 다시 넣어 주세요"); }
+  if (key.asymmetricKeyType !== "rsa" || key.asymmetricKeyDetails?.modulusLength < 3072) throw new Error("BACKUP_PUBLIC_KEY가 RSA 3072비트 이상 공개 열쇠가 아니에요");
+  return key;
+}
 export function encrypt(json, publicKeyPem) {
-  const pub = createPublicKey(publicKeyPem);
+  const pub = typeof publicKeyPem === "string" ? readPublicKey(publicKeyPem) : publicKeyPem;
   const key = randomBytes(32), iv = randomBytes(12);
   const c = createCipheriv("aes-256-gcm", key, iv);
   const data = Buffer.concat([c.update(gzipSync(Buffer.from(JSON.stringify(json)))), c.final()]);

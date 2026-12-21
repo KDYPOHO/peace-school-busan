@@ -4,14 +4,15 @@
 // 사용: node tools/backup/backup.mjs --out backups/   (에뮬레이터 시험: --emulator 127.0.0.1:8080 --project demo-hanbando-school)
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { accessToken, dumpAll, encrypt, keepLatest, summarize } from "./lib.mjs";
+import { accessToken, dumpAll, encrypt, keepLatest, readPublicKey, summarize } from "./lib.mjs";
 
 const arg = (k, d = "") => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const out = arg("--out", "backups");
 const emulator = arg("--emulator");
 const keep = Number(arg("--keep", "8"));
-const pub = process.env.BACKUP_PUBLIC_KEY;
-if (!pub) { console.error("BACKUP_PUBLIC_KEY 비밀 값이 없어요. docs/BACKUP.ko.md 1단계를 확인해 주세요."); process.exit(2); }
+if (!process.env.BACKUP_PUBLIC_KEY) { console.error("BACKUP_PUBLIC_KEY 비밀 값이 없어요. docs/BACKUP.ko.md 1단계를 확인해 주세요."); process.exit(2); }
+let pub;
+try { pub = readPublicKey(process.env.BACKUP_PUBLIC_KEY); } catch (e) { console.error(e.message); process.exit(2); }
 
 let base, token;
 if (emulator) {

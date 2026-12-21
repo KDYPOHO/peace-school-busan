@@ -1,6 +1,8 @@
 // 반응형 배치 시험 (앱 반응형 개발 계획(안) 2026. 12. 11. 7장)
 // 시연판(PSB_BUILD_MODE=demo, 가상 자료)을 8개 화면 폭에서 참가자·운영진으로 열어
 // 화면 단계, 메뉴 위치, 가로 넘침, 앱 틀 높이를 확인함. 사회적 대화 화면도 넘침을 봄. 서버·에뮬레이터 없이 실행됨.
+// 화면별 자세한 배치(2분할·빈 칸·끝선 등)는 개발용 빌드로 도는 tests/responsive.screen.mjs(npm run test:responsive)가 봄.
+// 메뉴 폭은 css/ui.css의 토큰(--rail-w 세로 메뉴, --menu-w 펼침 메뉴)과 대조함.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -51,8 +53,10 @@ async function measure(page) {
     const overflow = [...document.querySelectorAll('main *')]
       .filter(el => getComputedStyle(el).position !== 'fixed' && el.getBoundingClientRect().right > main.right + 1)
       .map(el => el.className || el.tagName).slice(0, 5);
+    const token = name => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
     return {
       size: document.documentElement.dataset.size,
+      rail: token('--rail-w'), menu: token('--menu-w'),
       nav: { x: nav.x, y: nav.y, w: nav.width, h: nav.height },
       main: { x: main.x, w: main.width },
       phoneH: phone.height,
@@ -88,9 +92,10 @@ for (const [engineName, engine] of engines) {
           if (size === 'compact') {
             assert.ok(m.nav.y + m.nav.h > height - 120 && m.nav.w > width * 0.8, `${where}: 하단 탭이어야 함`);
           } else {
-            assert.ok(m.nav.x <= 1 && m.nav.h > height * 0.5, `${where}: 왼쪽 세로 메뉴여야 함`);
-            assert.ok(m.main.x >= m.nav.w - 1, `${where}: 본문이 메뉴와 겹침`);
-            assert.equal(Math.round(m.nav.w), size === 'medium' ? 88 : 232, `${where}: 메뉴 폭`);
+            assert.ok(m.nav.x < m.main.x && m.nav.h > height * 0.5, `${where}: 왼쪽 세로 메뉴여야 함`);
+            assert.ok(m.main.x >= m.nav.x + m.nav.w - 1, `${where}: 본문이 메뉴와 겹침`);
+            assert.ok(m.rail > 0 && m.menu > m.rail, `${where}: 메뉴 폭 토큰(--rail-w ${m.rail} · --menu-w ${m.menu})`);
+            assert.equal(Math.round(m.nav.w), size === 'medium' ? m.rail : m.menu, `${where}: 메뉴 폭`);
           }
           // 사회적 대화 화면(자문위원 '대화' 탭, 운영진 '과정 > 사회적 대화')도 넘치지 않음
           await page.locator(role === 'p' ? '[data-tab="dlg"]' : '[data-tab="course"]').click();

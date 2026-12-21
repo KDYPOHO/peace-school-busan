@@ -1,5 +1,5 @@
 import { AUDIT_LABEL, auditTarget, scrubError } from "./ops.js";
-import { APP, DEEP, DEEP_APPLY_UNTIL, LECTURES } from "./config.js";
+import { APP, DEEP, DEEP_APPLY_UNTIL, FEATURES, LECTURES } from "./config.js";
 import { deleteAccountInOrder } from "./account-deletion.js";
 import { lectureWindow } from "./course.js";
 import { DEMO_ACCOUNTS, DEMO_NOW, demoSeed } from "./demo-seed.js";
@@ -619,7 +619,7 @@ function demoBackend({ seeded = false } = {}) {
       const uid = api.user.uid;
       const refresh = () => cb(D.users[uid] || null);
       listeners.add(refresh);
-      queueMicrotask(() => { if (listeners.has(refresh)) refresh(); });
+      Promise.resolve().then(() => { if (listeners.has(refresh)) refresh(); });
       return () => listeners.delete(refresh);
     },
     async createProfile(p) {
@@ -823,6 +823,9 @@ export async function createBackend() {
   if (settings.mode === "demo") return demoBackend({ seeded: true });
   if (settings.mode === "development") {
     const query = new URLSearchParams(location.search);
+    // 개발용 빌드에서만: 보류 중인 심화과정 화면(FEATURES.deep)을 켜 볼 수 있다. 자동 시험이 그 화면의 배치를 계속 확인하는 데 쓴다.
+    // 운영·시험 운영·시연 빌드는 이 줄에 오지 않는다(주소로 켤 수 없다).
+    if (query.get("deep") === "1") FEATURES.deep = true;
     const target = query.get("emulator");
     if (["localhost", "127.0.0.1", "10.0.2.2"].includes(target)) {
       return firebaseBackend({

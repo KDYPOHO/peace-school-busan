@@ -1,74 +1,317 @@
-/* 2.0.0 반응형 배치 — 앱 반응형 개발 계획(안) 2026. 12. 11. 3장
-   화면 단계는 Android 창 크기 등급(600·840px)과 같게 나눔
-   - 좁은 화면 (600px 미만): 하단 탭 · 1열 (기존 배치 그대로)
-   - 중간 화면 (600~839px): 왼쪽 세로 메뉴 · 본문 1~2열
-   - 넓은 화면 (840px 이상): 왼쪽 펼침 메뉴 · 본문 최대 1,200px 가운데 정렬
-   메뉴 항목과 순서는 모든 화면에서 같음. 이 파일은 마지막에 불러와 앞의 배치 규칙을 정리함. */
-:root{--rail:88px;--drawer:232px;--content-max:1200px}
+/* ② 배치 층: 화면 틀과 화면 폭에 따른 자리 배치만 둔다.
+   색·모양은 app.css(③ 부품 층), 값은 ui.css(① 토큰 층).
 
-/* 모든 화면: 앱 틀이 화면 높이를 끝까지 채움 (넓은 PC 화면 아래 빈 띠 제거) */
-.phone{max-height:none}
-nav.tabs{grid-template-columns:repeat(var(--tabs,5),minmax(0,1fr))}
+   화면 3단계 (분기점은 600px, 840px 두 개뿐이며 js/layout.js와 같은 숫자를 쓴다)
+   - 좁은 화면   600px 미만   : 하단 메뉴, 1열                (아래 "기본" 묶음)
+   - 중간 화면   600~839px    : 왼쪽 세로 메뉴, 2열           (@media (min-width:600px))
+   - 넓은 화면   840px 이상   : 왼쪽 펼침 메뉴, 본문 최대 1,200px (@media (min-width:840px))
+   휴대폰 배치가 기본이고, 넓은 화면 규칙은 그 위에 더하기만 한다.
 
+   오래된 Android WebView(Chrome 79 미만)는 max()를 모른다. 그래서 max()를 쓰는 선언 앞에는
+   항상 같은 속성의 단순한 값을 먼저 적는다(모르는 선언은 버려지고 앞의 값이 남는다). */
+
+/* ---------- 기본: 화면 틀 (좁은 화면 = 휴대폰) ---------- */
+html,body{height:100%}
+body{margin:0;padding:0;overflow:hidden;overscroll-behavior:none}
+.phone{width:100%;height:100vh;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden;position:relative}
+
+.top{position:relative;z-index:1;padding:14px 18px 12px;padding-top:calc(14px + env(safe-area-inset-top,0px));padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px))}
+
+main{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:var(--s3);position:relative;z-index:1;padding:var(--s4) var(--gutter) var(--s5);padding-left:max(var(--gutter),env(safe-area-inset-left,0px));padding-right:max(var(--gutter),env(safe-area-inset-right,0px))}
+main > *{flex-shrink:0}
+
+/* 메뉴: 좁은 화면에서는 아래쪽 가로 띠 (칸 수는 메뉴 개수만큼 저절로 나뉜다) */
+nav.tabs{position:relative;z-index:1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;margin:0 12px 10px;margin-bottom:calc(10px + env(safe-area-inset-bottom,0px));padding:6px 4px;border-radius:22px}
+nav.tabs .ind{bottom:4px;height:3px}
+
+/* 로그인·신청·승인 대기: 가운데에 놓되, 내용이 화면보다 길면 위에서부터 보이고 끝까지 내려볼 수 있게 한다 */
+.auth{flex:1;overflow:auto;position:relative;z-index:1;display:flex;flex-direction:column;gap:16px;padding:24px 20px;padding-top:calc(24px + env(safe-area-inset-top,0px));padding-bottom:calc(24px + env(safe-area-inset-bottom,0px));padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.auth > *{flex-shrink:0}
+/* 위아래 남는 자리를 보이지 않는 두 칸이 똑같이 나눠 갖는다(가운데 정렬). 남는 자리가 없으면 두 칸이 0이 되어
+   내용이 위에서부터 놓이고 끝까지 밀어 볼 수 있다. 음수 여백은 이 두 칸 때문에 생기는 간격(16px)을 지운다 */
+.auth::before,.auth::after{content:"";flex:1 0 0px}
+.auth::before{margin-bottom:-16px}
+.auth::after{margin-top:-16px}
+/* flex 간격을 모르는 오래된 WebView(js/compat.js가 표시)에서는 지울 간격이 없다 */
+.no-flexgap .auth::before,.no-flexgap .auth::after{margin:0}
+/* 수강 신청처럼 긴 양식은 위에서부터 */
+.auth.from-top::before{display:none}
+/* 넓은 화면의 로그인: 왼쪽 과정 소개 | 오른쪽 입력 양식. 두 묶음(.auth-side, .auth-main)은 넓은 화면에서만 그려진다 */
+.auth-side,.auth-main{display:flex;flex-direction:column;gap:16px;min-width:0}
+
+/* 출석 스캐너: 칸의 폭을 따르고 카메라 비율은 그대로 */
+#reader{width:100%;max-width:520px;margin:10px auto}
+
+/* 화면 위에 뜨는 것들 */
+.toast{position:fixed;left:50%;bottom:84px;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:20;max-width:calc(100% - 32px)}
+.sheet-bg{position:fixed;top:0;right:0;bottom:0;left:0;z-index:30;display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:420px;max-height:80vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px;padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+.offline{position:fixed;top:0;top:env(safe-area-inset-top,0px);left:50%;transform:translateX(-50%);z-index:50}
+/* 첫 열(이름)이 고정되는 표: 좌우로 밀어도 이름이 남는다 */
+.freeze-col tbody th,.freeze-col thead th:first-child{position:sticky;left:0;z-index:1}
+.splash{position:fixed;top:0;right:0;bottom:0;left:0;z-index:40}
+.success{position:fixed;top:0;right:0;bottom:0;left:0;z-index:35}
+
+/* ---------- 긴 글 화면 (처리방침·약관): 본문 최대 720px. 목차는 넓은 화면에서만 보인다 ---------- */
+body.doc{overflow:auto;max-width:calc(var(--read-max) + 2 * var(--gutter));margin:0 auto;padding:24px var(--gutter);padding-left:max(var(--gutter),env(safe-area-inset-left,0px));padding-right:max(var(--gutter),env(safe-area-inset-right,0px))}
+.doc-toc{display:none}
+/* 목차에서 조를 누르면 제목이 화면 맨 위에 붙지 않고 조금 내려와 보인다 */
+body.doc h2{scroll-margin-top:24px}
+
+/* 아주 좁은 휴대폰(360px 이하) 보조 규칙: 빠른 메뉴를 두 칸씩 */
+@media (max-width:360px){
+  .quick{grid-template-columns:repeat(2,1fr)}
+}
+
+/* ---------- 중간 화면 (600px 이상): 왼쪽 세로 메뉴 + 2열 ---------- */
 @media (min-width:600px){
-  .phone{max-width:none;display:grid;grid-template-columns:var(--rail) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);
-         grid-template-areas:"top top" "nav main"}
-  #root > .top{grid-area:top}
-  #root > main{grid-area:main;min-height:0}
-  #root > nav.tabs{grid-area:nav}
-  /* 로그인·가입·진위 확인 등 메뉴가 없는 화면은 전체 칸을 씀 */
-  #root > :not(.top):not(main):not(nav){grid-column:1 / -1;grid-row:1 / -1}
+  /* 틀: 머리줄(위, 전체 폭) / 메뉴(왼쪽) / 본문(오른쪽). 머리줄·메뉴의 왼쪽 끝과 머리줄·본문의 오른쪽 끝을 한 선에 맞춘다 */
+  .phone{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
 
-  /* 머리글: 로고는 메뉴 칸과 같은 왼쪽 선, 종 모양은 오른쪽 끝 */
-  .top{padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
-  .top .seg{width:100%;max-width:360px}
+  /* 머리줄: 한 줄로 (심벌 · 이름 · 시험 표시 · 화면 구분 · 알림함) */
+  .top{grid-column:1 / -1;grid-row:1;flex-direction:row;align-items:center;gap:0;padding-left:var(--gutter);padding-left:max(var(--gutter),env(safe-area-inset-left,0px));padding-right:var(--gutter);padding-right:max(var(--gutter),env(safe-area-inset-right,0px))}
+  .top-row{display:contents}
+  .top .mark{margin-right:10px}
+  .top .top-title{margin-right:10px}
+  .top .top-row > .pill{margin-right:10px}
+  .top .seg{order:1;flex:0 0 auto;width:220px;margin:0 10px 0 0}
+  .top .bell{order:2}
 
-  /* 세로 메뉴 */
-  nav.tabs{display:flex;flex-direction:column;justify-content:flex-start;gap:4px;overflow-y:auto;
-           margin:0;border-radius:0;border:0;border-right:1px solid var(--glass-line);box-shadow:none;
-           padding:12px 8px calc(12px + env(safe-area-inset-bottom,0px));padding-left:max(8px,env(safe-area-inset-left,0px))}
-  nav.tabs .ind{display:none}
-  nav.tabs button{width:100%;min-height:60px;justify-content:center;gap:4px;padding:8px 4px;border-radius:14px;font-size:.75rem;position:relative}
-  nav.tabs button:hover{background:var(--glass-2)}
-  nav.tabs button[aria-current="page"]{background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--glass-line)}
-  nav.tabs button[aria-current="page"]::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:3px;background:var(--gold)}
+  /* 메뉴: 왼쪽 세로 띠 (아이콘 + 짧은 이름). 화면이 낮으면 메뉴 안에서 위아래로 민다 */
+  nav.tabs{grid-column:1;grid-row:2;width:var(--rail-w);grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:minmax(0,1fr);align-content:start;gap:2px;overflow-y:auto;margin:var(--s3) 0 var(--s3) var(--gutter);margin-left:max(var(--gutter),env(safe-area-inset-left,0px));margin-bottom:calc(var(--s3) + env(safe-area-inset-bottom,0px));padding:6px 5px}
+  nav.tabs{--tab-active:var(--brand-soft)}   /* 왼쪽 메뉴에서는 지금 화면의 단추에 옅은 바탕을 깐다 (모양은 app.css) */
+  nav.tabs button{min-height:52px;justify-content:center}
+  nav.tabs .ind{left:2px;bottom:auto;width:3px;height:28px}
 
-  /* 본문: 최대 1,200px 가운데 정렬, 좌우 여백은 화면 폭에 맞춤 */
-  main{padding:20px max(24px,calc((100% - var(--content-max)) / 2)) 28px;
-       padding-right:max(24px,env(safe-area-inset-right,0px),calc((100% - var(--content-max)) / 2))}
+  /* 본문: 카드 2열. 강조 카드와 목록·표·대화가 든 카드는 한 줄 전체 */
+  main{grid-column:2;grid-row:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;grid-auto-rows:max-content;gap:var(--s4);padding:var(--s3) var(--gutter) var(--s5) var(--s3);padding-right:max(var(--gutter),env(safe-area-inset-right,0px));padding-bottom:calc(var(--s5) + env(safe-area-inset-bottom,0px))}
+  main > *{min-width:0}
+  main > .hero,main > :only-child,main > :last-child:nth-child(odd),main > .scan-card,main > .subseg,main > .quick{grid-column:1 / -1}
+  main > section:has(.list,.msg,.chat,form.composer,table,.cert,.kv){grid-column:1 / -1}
 
-  /* 토스트는 하단 탭이 없으므로 아래쪽 가까이 */
-  .toast{bottom:calc(24px + env(safe-area-inset-bottom,0px))}
+  /* 아래부터는 화면마다 카드 자리를 정해 둔다. 카드 속 내용이나 카드 차례에 기대면 옆 칸이 빈 카드가 생길 수 있다 */
+  /* 참가 신청 없이 들어온 운영진·심사위원에게 보이는 계정 카드 */
+  main > .console-out{grid-column:1 / -1}
+  /* 참가자 홈: 수료까지 | 만족도 조사 (조사가 없으면 수료까지가 한 줄 전체), 그 밖의 카드는 한 줄 전체 */
+  main[data-view="home"] > section{grid-column:1 / -1}
+  main[data-view="home"] > .home-progress,main[data-view="home"] > .home-survey{grid-column:auto}
+  main[data-view="home"] > .home-progress.solo{grid-column:1 / -1}
+  /* 참가자 과정: 심화과정의 일정과 지원 카드는 한 줄 전체. 일정은 날짜별로 나란히 (칸이 좁으면 줄 수가 저절로 준다) */
+  main[data-view="sched"] > section{grid-column:1 / -1}
+  .timeline.days{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));column-gap:var(--s4)}
+  /* 수강증: QR(왼쪽, 두 줄 높이) | 출석 도장 · 온라인 출석(오른쪽). QR은 칸 폭을 따르되 360px까지 */
+  main[data-view="att"] > .att-pass{grid-column:1;grid-row:1 / span 2}
+  main[data-view="att"] > .att-stamps{grid-column:2;grid-row:1}
+  main[data-view="att"] > .att-online{grid-column:2;grid-row:2}
+  .att-pass .qr-pass{width:100%;max-width:360px}
+  /* 나: 내 정보·수료증·설정은 한 줄 전체, 그 아래 개인정보와 약관 | 청년아카이브, 앱 정보 | 계정 (넓은 화면은 840px 규칙의 묶음 메뉴) */
+  main[data-view="me"] > section{grid-column:1 / -1}
+  main[data-view="me"] > [data-sec="legal"],main[data-view="me"] > [data-sec="archive"],main[data-view="me"] > [data-sec="app"],main[data-view="me"] > [data-sec="account"]{grid-column:auto}
+  main[data-view="me"] > [data-sec="account"]{align-self:start}
+  /* 운영진 할 일: 할 일(왼쪽, 두 줄 높이) | 강의별 출석 · 통계(오른쪽), 그 아래 소속별 신청 | 자료 내보내기 */
+  main[data-view="dash"] > .dash-todo{grid-column:1;grid-row:2 / span 2}
+  main[data-view="dash"] > .dash-chart{grid-column:2;grid-row:2}
+  main[data-view="dash"] > .dash-stats{grid-column:2;grid-row:3}
+  main[data-view="dash"] > .dash-org{grid-column:1}
+  main[data-view="dash"] > .dash-export{grid-column:2;align-self:start}
+  main[data-view="dash"] > .dash-week{grid-column:1 / -1}
+  /* 운영진 출석: 회차별 출석(위, 한 줄 전체) / 스캐너 · 확인 코드(왼쪽) | 최근 출석(오른쪽, 두 줄 높이).
+     셋째 줄이 남는 높이를 가져가므로 최근 출석이 길어져도 스캐너와 확인 코드는 붙어 있다 */
+  main[data-view="scan"]{grid-template-rows:auto auto 1fr}
+  main[data-view="scan"] > .scan-count{grid-column:1 / -1;grid-row:1}
+  main[data-view="scan"] > .scan-card{grid-column:1;grid-row:2}
+  main[data-view="scan"] > .scan-code{grid-column:1;grid-row:3;align-self:start}
+  main[data-view="scan"] > .scan-recent{grid-column:2;grid-row:2 / span 2}
+  /* 심화 선발: 선발 현황·거르기와 지원서 목록은 한 줄 전체 */
+  main[data-sub="deep"] > section{grid-column:1 / -1}
+  /* 심화 운영: 안전 점호 · 점호 명단(왼쪽) | 팀 편성·방 배정(오른쪽, 두 줄 높이) */
+  main[data-sub="deepops"]{grid-template-rows:auto auto 1fr}
+  main[data-sub="deepops"] > .ops-roll{grid-column:1;grid-row:2}
+  main[data-sub="deepops"] > .ops-rolllist{grid-column:1;grid-row:3;align-self:start}
+  main[data-sub="deepops"] > .ops-assign{grid-column:2;grid-row:2 / span 2}
+  /* 해커톤 심사: 팀 목록 | 채점표 (위), 실시간 순위 (아래, 한 줄 전체) */
+  main[data-sub="judge"] > .judge-rank,main[data-sub="judge"] > .judge-tally{grid-column:1 / -1}
+  .rank-groups{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:var(--s5)}
+  .rank-groups > *{min-width:0}
+  /* 운영 설정: 카드마다 한 줄 전체 */
+  main[data-sub="staffs"] > section{grid-column:1 / -1}
+  /* 사회적 대화(자문위원 '대화' 탭, 운영진 과정 > 사회적 대화): 문장이 긴 주제 목록과 글쓰기 칸이라 카드마다 한 줄 전체.
+     본문 칸이 넉넉할 때의 2열은 840px 규칙의 [data-roomy] */
+  main[data-sub="dlg"] > section,main[data-sub="dlg"] > details{grid-column:1 / -1}
+
+  /* 목록·상세 2분할 (js/app.js가 중간·넓은 화면에서만 그린다): 왼쪽 목록 | 오른쪽 상세.
+     상세 칸은 목록을 밀어도 화면에 남고, 내용이 길면 상세 칸 안에서 민다 (--pane-h는 본문 높이에 맞춰 app.js가 넣는다) */
+  main > .split{grid-column:1 / -1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--s4);align-items:start}
+  .split > *{min-width:0}
+  .split > .pane-detail{position:sticky;top:0}
+  .pane-scroll{max-height:60vh;max-height:var(--pane-h,60vh);overflow-y:auto}
+  /* 상세 칸 안의 2열: 칸이 좁으면 1열. min()을 모르는 오래된 WebView(Chrome 79 미만)는 늘 1열로 보여 준다 */
+  .detail-cols{display:grid;grid-template-columns:minmax(0,1fr);grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));column-gap:var(--s5)}
+  .detail-cols > *{min-width:0}
+  /* 머리글·이름 열이 고정되는 표: 표 칸 안에서 위아래·좌우로 민다 */
+  .sticky-table{max-height:60vh;max-height:var(--table-h,60vh);overflow-y:auto}
+  .sticky-table thead th{position:sticky;top:0;z-index:2}
+  .sticky-table tbody th{position:sticky;left:0;z-index:1}
+  .sticky-table thead th:first-child{left:0;z-index:3}
+
+  /* 소식: 공지 목록 | 공지 내용 (위), 도우미 | 직접 문의 · 내 문의 (아래) */
+  main[data-view="ai"] > .helper-card{grid-column:1;grid-row:2 / span 2}
+  main[data-view="ai"] > .inquiry-card{grid-column:2;grid-row:2}
+  main[data-view="ai"] > .inquiry-card + .inquiry-card{grid-row:3}
+  /* 소통: 문의 목록 | 문의 내용·답변 (위), 공지 올리기 | 올린 공지 (아래). 답변 칸은 문의가 길어도 상세 칸 아래쪽에 남는다 */
+  main[data-view="noti"] > section:nth-child(n){grid-column:auto}
+  main[data-view="noti"] .pane-detail .inquiry-reply{position:sticky;bottom:0}
+  /* 참가자: 거르기 카드와 명단은 한 줄 전체. 검색과 소속 고르기는 나란히 */
+  main[data-view="people"] > section{grid-column:1 / -1}
+  .people-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:var(--s3)}
+  .people-filters > .row,.people-filters > .chips{grid-column:1 / -1}
+
+  /* 로그인·신청: 가운데 카드 (최대 520px). 밀림 막대는 화면 오른쪽 끝에 둔다 */
+  .auth{grid-column:1 / -1;grid-row:1 / -1;align-items:center}
+  .auth > *{width:100%;max-width:520px}
+  .auth > .btn{width:auto}
+
+  /* 아래에서 올라오던 창은 가운데 창으로 */
+  .sheet-bg{align-items:center;padding:var(--s5)}
+  .sheet{max-width:560px;border-radius:20px;padding-bottom:18px}
+  /* 알림함: 왼쪽 목록 | 오른쪽 내용 */
+  .sheet.wide{max-width:880px}
+  /* 화면 가득 창 (심사 집계 크게 보기) */
+  .sheet.full{max-width:none;height:100%;max-height:100%}
+  .inbox-split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:var(--s4);align-items:start}
+  .inbox-split > *{min-width:0}
+  .inbox-pane{position:sticky;top:0;max-height:50vh;overflow-y:auto;padding:0 0 0 var(--s4)}
+  .toast{bottom:24px;bottom:calc(24px + env(safe-area-inset-bottom,0px))}
 }
 
-/* 본문 2열 카드에서 한 줄 전체를 쓸 묶음 (바로가기 4칸이 반쪽에 갇히지 않게) */
-@media (min-width:768px){
-  main > .quick,main > .subseg{grid-column:1 / -1}
-}
-
+/* ---------- 넓은 화면 (840px 이상): 왼쪽 펼침 메뉴 + 본문 최대 1,200px ---------- */
 @media (min-width:840px){
-  .phone{grid-template-columns:var(--drawer) minmax(0,1fr)}
-  nav.tabs{padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:12px}
-  nav.tabs button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:48px;padding:10px 14px;font-size:.95rem;text-align:start}
-  nav.tabs button svg{width:20px;height:20px;flex:none}
-  nav.tabs button[aria-current="page"]::before{top:10px;bottom:10px}
+  /* 메뉴 + 본문을 담는 틀(--frame-max)을 가운데에 두고, 머리줄 내용도 같은 끝선에 맞춘다 */
+  .top{padding-left:var(--gutter-wide);padding-left:max(var(--gutter-wide),env(safe-area-inset-left,0px),calc((100vw - var(--frame-max)) / 2));padding-right:var(--gutter-wide);padding-right:max(var(--gutter-wide),env(safe-area-inset-right,0px),calc((100vw - var(--frame-max)) / 2))}
+
+  /* 메뉴: 아이콘 옆에 이름을 나란히 */
+  nav.tabs{width:var(--menu-w);gap:4px;padding:8px;border-radius:var(--r-lg);margin-top:var(--s4);margin-left:var(--gutter-wide);margin-left:max(var(--gutter-wide),env(safe-area-inset-left,0px),calc((100vw - var(--frame-max)) / 2))}
+  nav.tabs button{flex-direction:row;justify-content:flex-start;gap:0;min-height:48px;padding:0 12px;font-size:var(--t-md)}
+  nav.tabs button svg{margin-right:12px;flex:0 0 auto}
+  nav.tabs button.new-reply::after{top:9px;left:29px}
+  nav.tabs .ind{left:3px}
+
+  main{padding:var(--s4) var(--gutter-wide) var(--s5) var(--s4);padding-right:max(var(--gutter-wide),env(safe-area-inset-right,0px),calc((100vw - var(--frame-max)) / 2));padding-bottom:calc(var(--s5) + env(safe-area-inset-bottom,0px))}
+
+  /* 3열 배치는 본문 칸이 넉넉할 때만 쓴다: js/app.js가 본문 칸 폭을 재어 <main data-roomy>를 붙인다(약 1,100px 이상의 창).
+     그보다 좁은 창에서는 아래의 [data-roomy] 규칙이 빠지고 중간 화면의 2열 배치가 그대로 쓰인다. */
+
+  /* 참가자 홈: 묶음(.home-main)은 넓은 화면에서만 그려진다. 좁은 창: 한 줄씩 / 넉넉한 창: 3열. 오늘 강의(2칸) | 수료까지, 그 아래 왼쪽 묶음(2칸) | 새 소식(오른쪽 세로 칸) */
+  main[data-view="home"] > .home-progress,main[data-view="home"] > .home-main,main[data-view="home"] > .news{grid-column:1 / -1}
+  main[data-view="home"] > .home-main{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4);align-content:start}
+  main[data-view="home"][data-roomy]{grid-template-columns:repeat(3,minmax(0,1fr))}
+  main[data-view="home"][data-roomy] > .hero{grid-column:1 / 3}
+  main[data-view="home"][data-roomy] > .home-progress{grid-column:3}
+  main[data-view="home"][data-roomy] > .home-main{grid-column:1 / 3}
+  main[data-view="home"][data-roomy] > .news{grid-column:3;align-self:start}
+  /* 나: 왼쪽 묶음 메뉴(밀어도 자리에 남음) | 오른쪽 내용 (읽기 좋은 폭까지) */
+  main[data-view="me"]{grid-template-columns:var(--menu-w) minmax(0,1fr)}
+  main[data-view="me"] > .side-menu{grid-column:1;position:sticky;top:0;align-self:start;display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:8px}
+  main[data-view="me"] > .side-body{grid-column:2;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4);align-content:start;max-width:var(--read-max)}
+  /* 운영진 할 일: 3열. 할 일(왼쪽 2칸) | 강의별 출석 · 통계(오른쪽), 소속별 신청(2칸) | 자료 내보내기 */
+  main[data-view="dash"][data-roomy]{grid-template-columns:repeat(3,minmax(0,1fr))}
+  main[data-view="dash"][data-roomy] > .dash-todo,main[data-view="dash"][data-roomy] > .dash-org{grid-column:1 / 3}
+  main[data-view="dash"][data-roomy] > .dash-chart,main[data-view="dash"][data-roomy] > .dash-stats,main[data-view="dash"][data-roomy] > .dash-export{grid-column:3}
+  /* 운영진 출석: 3칸. 스캐너 | 최근 출석 | 회차별 출석 · 확인 코드 */
+  main[data-view="scan"][data-roomy]{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr}
+  main[data-view="scan"][data-roomy] > .scan-card{grid-column:1;grid-row:1 / span 2;align-self:start}
+  main[data-view="scan"][data-roomy] > .scan-recent{grid-column:2;grid-row:1 / span 2}
+  main[data-view="scan"][data-roomy] > .scan-count{grid-column:3;grid-row:1}
+  main[data-view="scan"][data-roomy] > .scan-code{grid-column:3;grid-row:2}
+  /* 3열에서는 '회차별 출석' 카드가 좁다. 강의 선택 상자를 제목 옆이 아니라 제목 아래 한 줄 전체로 둔다 (옆에 두면 제목이 두 줄로 꺾이고, WebKit에서는 선택 상자가 카드 밖으로 나간다) */
+  main[data-view="scan"][data-roomy] > .scan-count > .row.between:first-child{flex-direction:column;align-items:stretch}
+  main[data-view="scan"][data-roomy] #scanL{width:100%}
+  /* 해커톤 심사: 팀 목록 | 채점표 | 실시간 순위, 그 아래 심사 집계 표(운영진, 한 줄 전체) */
+  main[data-sub="judge"][data-roomy]{grid-template-columns:repeat(3,minmax(0,1fr))}
+  main[data-sub="judge"][data-roomy] > .split{grid-column:1 / 3;grid-template-columns:minmax(180px,2fr) minmax(0,3fr)}
+  main[data-sub="judge"][data-roomy] > .judge-rank{grid-column:3}
+  main[data-sub="judge"][data-roomy] .rank-groups{grid-template-columns:minmax(0,1fr)}
+
+  /* 사회적 대화: 안내 | 내 테이블, 서기 메모 | 정리문 확인(진행자). 서기는 메모가 한 줄 전체(.solo). 운영진은 토론 주제 | 테이블 */
+  main[data-sub="dlg"][data-roomy] > .dlg-intro.pair,main[data-sub="dlg"][data-roomy] > .dlg-mine,main[data-sub="dlg"][data-roomy] > .dlg-note,main[data-sub="dlg"][data-roomy] > .dlg-check{grid-column:auto}
+  main[data-sub="dlg"][data-roomy] > .dlg-note.solo{grid-column:1 / -1}
+  main[data-sub="dlg"][data-roomy] > .dlgops-topics,main[data-sub="dlg"][data-roomy] > .dlgops-tables{grid-column:auto}
+
+  /* 2분할: 목록은 조금 좁게, 상세는 넓게. 참가자는 표가 넓고 상세 칸이 좁다 */
+  main > .split{grid-template-columns:minmax(260px,5fr) minmax(0,7fr)}
+  main > .split[data-split="user"]{grid-template-columns:minmax(0,1fr) minmax(300px,34%)}
+  /* 수료증 발급 대장: 표(조금 넓게) | 미리보기. 중간·넓은 화면은 글자를 키우므로(아래) 1,024px 창에서도 표가 칸 안에 들어가게 */
+  main > .split[data-split="cert"]{grid-template-columns:minmax(0,11fr) minmax(0,9fr)}
+
+  /* 로그인: 과정 소개와 입력 양식을 나란히. 짧은 쪽은 세로 가운데에 둔다 */
+  .auth > .auth-pair{max-width:1000px;display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);column-gap:var(--s6);align-items:center}
+  /* 수강 신청: 입력란 2열. 제목·안내·동의·단추는 한 줄 전체. 비어 있는 자리(협의회·자문위원 칸)는 칸을 차지하지 않는다 */
+  .auth.from-top > *{max-width:760px}
+  #obForm{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:var(--s4);row-gap:12px}
+  #obForm > *{grid-column:1 / -1}
+  #obForm > label.f,#obForm > #oOrgCWrap{grid-column:auto}
+  #obForm > #oOrgCWrap:empty,#obForm > #oMemWrap:empty{display:none}
+  #obForm .row.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:var(--s4);align-items:start}
+
+  /* 처리방침·약관: 왼쪽 목차(밀어도 자리에 남음) | 본문(최대 720px). 둘을 묶어 가운데에 둔다 */
+  body.doc{display:grid;grid-template-columns:var(--menu-w) minmax(0,var(--read-max));column-gap:var(--s6);justify-content:center;align-content:start;max-width:none;height:auto;min-height:100%}
+  body.doc > .doc-toc{display:block;grid-column:1;grid-row:1 / span 2;position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow-y:auto}
+  body.doc > main{grid-column:2;grid-row:1}
+  body.doc > p{grid-column:2;grid-row:2}
+}
+
+/* ---------- 인쇄: 앱에서는 수료증만(실제 상장 크기 A4 세로 한 장). 수료증 진위 확인 화면과 처리방침·약관은 내용을 그대로 ---------- */
+#printHost{display:none}
+@media print{
+  /* 수료증: 실제 상장 크기 A4 세로(210×297mm, 시중 상장 용지 기준) 한 장에 맞춤. 종이 여백을 0으로 두고 수료증이 종이를 가득 채운다.
+     처리방침·약관 화면은 여백 15mm를 쓴다 (privacy.html·terms.html이 이 규칙 뒤에 자기 종이 여백을 따로 정한다) */
+  @page{size:A4 portrait;margin:0}
+  /* 인쇄 결과는 화면 폭·큰 글자 설정과 무관하게 같아야 한다: 기준 글자 크기와 높이를 고정 */
+  html,html.large{font-size:16px}
+  html.large body{font-size:16px}
+  html,body{height:auto;margin:0;padding:0}
+  body{overflow:visible;background:#fff}
+  html:not([data-page="verify"]) body:not(.doc) > *:not(#printHost){display:none}
+  #printHost{display:block}
+  /* 테두리 두 줄(종이 끝에서 10~11mm, 12.5~13mm)은 안쪽 그림자로 그리고, 화면용 반짝임·나타나는 움직임은 빼고 찍는다 */
+  #printHost .cert{box-sizing:border-box;width:210mm;height:297mm;max-width:none;margin:0;border:0;border-radius:0;
+    padding:30mm 26mm 26mm;display:flex;flex-direction:column;font-size:14pt;overflow:hidden;
+    box-shadow:inset 0 0 0 10mm #FFFDF7,inset 0 0 0 11mm #C9AE72,inset 0 0 0 12.5mm #FFFDF7,inset 0 0 0 13mm #C9AE72;
+    -webkit-print-color-adjust:exact;print-color-adjust:exact;animation:none;break-inside:avoid;page-break-inside:avoid}
+  #printHost .cert::before{display:none}
+  #printHost .cert .no{font-size:11pt}
+  #printHost .cert h4{font-size:40pt;margin:22mm 0 18mm}
+  #printHost .cert .who{font-size:15pt;line-height:2;margin:0 auto 14mm}
+  #printHost .cert p{font-size:15pt;line-height:2.1;margin:0 0 auto;padding:0 4mm;text-align:left}
+  #printHost .cert .date{font-size:15pt;margin:14mm 0 12mm}
+  #printHost .cert .issuer{font-size:20pt;gap:4mm}
+  #printHost .cert .issuer img{width:18mm;height:18mm;object-fit:contain}
+  /* 수료증 진위 확인 화면(<html data-page="verify">): 확인 결과 카드만 가운데에, 단추 없이. 종이 여백이 0이므로 카드 위에 15mm를 둔다 */
+  html[data-page="verify"] .phone,html[data-page="verify"] .auth{display:block;height:auto;overflow:visible;padding:0;background:none}
+  html[data-page="verify"] .auth::before,html[data-page="verify"] .auth::after{display:none}
+  html[data-page="verify"] .auth > .card{width:auto;max-width:130mm;margin:15mm auto 0;box-shadow:none}
+  html[data-page="verify"] .auth .btn{display:none}
+  /* 처리방침·약관: 목차와 아래쪽 이동 링크 없이 본문만 종이 폭에 */
+  body.doc{display:block;max-width:none;padding:0}
+  body.doc > .doc-toc,body.doc > p{display:none}
 }
 
 /* 글자 크기: 태블릿·노트북·PC·Mac은 화면과 눈 사이가 멀어 같은 글자가 작게 보임 (2026. 12. 16. 총괄 지적 "맥북에서 잘 안 보임")
-   rem 기준 글자 전체를 화면 단계에 맞춰 키움. 휴대폰(좁은 화면)은 그대로 16px. 큰 글씨 설정은 단계마다 한 단계 더 키움 */
-html[data-size="medium"]{font-size:106.25%;--t-xs:.8125rem}
-html[data-size="expanded"]{font-size:112.5%;--t-xs:.8125rem}
-html[data-size="medium"] body{font-size:17px}
-html[data-size="expanded"] body{font-size:18px}
-html.large[data-size="medium"],html.large[data-size="expanded"]{font-size:125%}
-html.large[data-size="medium"] body,html.large[data-size="expanded"] body{font-size:20px}
-
-/* 기기별 화면 맞춤 점검(2026. 12. 16.) 반영
-   1) 넓은 화면 참가자 '대화' 탭: 짧은 '사회적 대화' 안내 카드가 옆 카드 높이만큼 늘어나 빈 공간이 생김 → 안내 카드는 한 줄 전체(띠)로 */
-@media (min-width:768px){
-  main[data-view="dlg"] > section:first-child{grid-column:1 / -1}
-  /* 3) 넓은 화면에서는 가로로 숨어 있던 칩(자주 묻는 질문·알림 구분)을 줄바꿈해 모두 보이게 */
-  .chips.scroll{flex-wrap:wrap;overflow-x:visible}
+   rem 기준 글자 전체를 화면 단계에 맞춰 키움. 휴대폰(좁은 화면)은 그대로 16px. 큰 글씨 설정은 단계마다 한 단계 더 키움
+   화면에만 적용: 인쇄(수료증)는 위 인쇄 규칙대로 16px 고정 */
+@media screen{
+  html[data-size="medium"]{font-size:106.25%;--t-xs:.8125rem}
+  html[data-size="expanded"]{font-size:112.5%;--t-xs:.8125rem}
+  html[data-size="medium"] body{font-size:17px}
+  html[data-size="expanded"] body{font-size:18px}
+  html.large[data-size="medium"],html.large[data-size="expanded"]{font-size:125%}
+  html.large[data-size="medium"] body,html.large[data-size="expanded"] body{font-size:20px}
 }
+
+/* 기기별 화면 맞춤 점검(2026. 12. 16.) 반영 (2.1.0 main에서 옮김. 화면 폭 경계는 이 파일의 600px·840px만 씀)
+   1) '대화' 탭 안내 카드 배치는 위의 .dlg-intro 규칙이 맡음. 리허설 표시 띠는 한 줄 전체로 */
+main > .dlg-rehearsal{grid-column:1 / -1}
+/* 3) 중간·넓은 화면에서는 가로로 숨어 있던 칩(자주 묻는 질문·알림 구분)을 줄바꿈해 모두 보이게 */
+html[data-size="medium"] .chips.scroll,html[data-size="expanded"] .chips.scroll{flex-wrap:wrap;overflow-x:visible}
 /* 2) 홈 바로가기 '문의' 칸: 알림 점을 위한 span이 줄 높이(28px)를 만들어 글자가 다른 칸보다 아래로 내려감 → 아이콘 높이에 맞춤 */
 .quick button > span{line-height:0}

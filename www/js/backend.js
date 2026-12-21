@@ -139,7 +139,7 @@ async function firebaseBackend(settings, emulator) {
           const refs = snapshots.reduce((refs, snap) => refs.concat(snap.docs.map(item => item.ref)), []);
           // 의견 쪽지는 어느 테이블이든 본인 문서 ID(uid_1~3)로만 있으므로 12개 테이블 모두 지움
           for (let n = 1; n <= 12; n++) for (const k of [1, 2, 3]) refs.push(doc(db, 'tableOpinions', String(n), 'opinions', `${uid}_${k}`));
-          refs.push(doc(db, 'deepAssign', uid), doc(db, 'votes', uid), doc(db, 'tableAssign', uid), doc(db, 'dlgSurveys', uid), doc(db, 'users', uid));
+          refs.push(doc(db, 'deepAssign', uid), doc(db, 'votes', uid), doc(db, 'tableAssign', uid), doc(db, 'dlgSurveys', uid), doc(db, 'dlgCheckin', uid), doc(db, 'users', uid));
           for (let offset = 0; offset < refs.length; offset += 400) {
             const batch = F.writeBatch(db);
             for (const ref of refs.slice(offset, offset + 400)) batch.delete(ref);
@@ -451,12 +451,18 @@ async function firebaseBackend(settings, emulator) {
     },
     async sendOpinion(n, k, text) { ensureOnline(); await setDoc(doc(db, "tableOpinions", String(n), "opinions", `${api.user.uid}_${k}`), { text, at: ts() }); },
     watchMyDlgSurvey(cb) { return onSnapshot(doc(db, "dlgSurveys", api.user.uid), s => cb(s.exists()), () => cb(false)); },
+    // 2.1.0 행사 당일 입장 확인
+    watchCheckinCode(cb) { return onSnapshot(doc(db, "dlgCheckinCode", "current"), s => cb(s.exists() ? s.data().code : ""), () => cb("")); },
+    async setCheckinCode(code) { ensureOnline(); if (code) await setDoc(doc(db, "dlgCheckinCode", "current"), { code, at: ts(), by: api.user.uid }); else await deleteDoc(doc(db, "dlgCheckinCode", "current")); },
+    watchCheckins(cb) { return onSnapshot(collection(db, "dlgCheckin"), s => cb(s.docs.map(d => d.id)), () => cb([])); },
+    watchMyCheckin(cb) { return onSnapshot(doc(db, "dlgCheckin", api.user.uid), s => cb(s.exists()), () => cb(false)); },
+    async checkIn(code) { ensureOnline(); await setDoc(doc(db, "dlgCheckin", api.user.uid), { code, at: ts() }); },
     async submitDlgSurvey(a) { ensureOnline(); await setDoc(doc(db, "dlgSurveys", api.user.uid), { a, at: ts() }); },
     watchDlgSurveys(cb) { return onSnapshot(collection(db, "dlgSurveys"), s => cb(s.docs.map(d => ({ a: d.data().a || [] }))), () => cb([])); },
     // 리허설 뒤 초기화(운영진): 표·배정·메모·정리문·의견 쪽지·만족도를 지우고 준비 단계로(리허설 표시는 그대로)
     async resetDialogue() {
       ensureOnline();
-      const names = ["votes", "tables", "tableAssign", "tableNotes", "summaries", "dlgSurveys"];
+      const names = ["votes", "tables", "tableAssign", "tableNotes", "summaries", "dlgSurveys", "dlgCheckin", "dlgCheckinCode"];
       const snaps = await Promise.all([...names.map(n => F.getDocsFromServer(collection(db, n))), ...opinionCols().map(c => F.getDocsFromServer(c))]);
       const refs = snaps.flatMap(s => s.docs.map(d => d.ref));
       for (let i = 0; i < refs.length; i += 400) { const b = F.writeBatch(db); refs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
@@ -467,7 +473,7 @@ async function firebaseBackend(settings, emulator) {
     watchPurgeLog(cb) { return onSnapshot(collection(db, "purgeLog"), s => cb(rows(s).map(r => ({ ...r, at: toMs(r.at) })).sort((a, b) => b.at - a.at)), () => cb([])); },
     async purgeAll(until) {
       const get = name => F.getDocsFromServer(collection(db, name));
-      const [users, att, qs, apps, seats, surveys, certs, links, codes, assign, roll, invites, votes, tables, tAssign, notes, sums, dlgSurveys] = await Promise.all(["users", "attendance", "questions", "deepApps", "deepSeats", "surveys", "certs", "lectureLinks", "onlineCodes", "deepAssign", "rollcall", "judgeInvites", "votes", "tables", "tableAssign", "tableNotes", "summaries", "dlgSurveys"].map(get));
+      const [users, att, qs, apps, seats, surveys, certs, links, codes, assign, roll, invites, votes, tables, tAssign, notes, sums, dlgSurveys, checkins] = await Promise.all(["users", "attendance", "questions", "deepApps", "deepSeats", "surveys", "certs", "lectureLinks", "onlineCodes", "deepAssign", "rollcall", "judgeInvites", "votes", "tables", "tableAssign", "tableNotes", "summaries", "dlgSurveys", "dlgCheckin"].map(get));
       const slips = await Promise.all(opinionCols().map(c => F.getDocsFromServer(c)));
       const staff = new Set((await get("staff")).docs.map(d => d.id));
       const refs = [];
@@ -478,7 +484,7 @@ async function firebaseBackend(settings, emulator) {
         const reads = await F.getDocsFromServer(collection(db, "users", u.id, "inboxReads"));
         refs.push(...reads.docs.map(d => d.ref), u.ref);
       }
-      refs.push(...att.docs.map(d => d.ref), ...qs.docs.map(d => d.ref), ...surveys.docs.map(d => d.ref), ...certs.docs.map(d => d.ref), ...links.docs.map(d => d.ref), ...codes.docs.map(d => d.ref), ...roll.docs.map(d => d.ref), ...invites.docs.map(d => d.ref), ...[votes, tables, tAssign, notes, sums, dlgSurveys, ...slips].flatMap(x => x.docs.map(d => d.ref)));
+      refs.push(...att.docs.map(d => d.ref), ...qs.docs.map(d => d.ref), ...surveys.docs.map(d => d.ref), ...certs.docs.map(d => d.ref), ...links.docs.map(d => d.ref), ...codes.docs.map(d => d.ref), ...roll.docs.map(d => d.ref), ...invites.docs.map(d => d.ref), ...[votes, tables, tAssign, notes, sums, dlgSurveys, checkins, ...slips].flatMap(x => x.docs.map(d => d.ref)));
       for (let i = 0; i < seatPairs.length; i += 400) { const b = F.writeBatch(db); seatPairs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
       for (let i = 0; i < refs.length; i += 400) { const b = F.writeBatch(db); refs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
       const counts = { users: users.docs.filter(u => !staff.has(u.id)).length, attendance: att.size, questions: qs.size, deepApps: apps.size, surveys: surveys.size, certs: certs.size, rollcall: roll.size, votes: votes.size, tableNotes: notes.size, summaries: sums.size, opinions: slips.reduce((s, x) => s + x.size, 0), dlgSurveys: dlgSurveys.size };
@@ -551,7 +557,7 @@ function demoBackend({ seeded = false } = {}) {
     async resetPassword() {},
     async signOut() { D.me = null; api.user = null; save(); authCb && authCb(null); },
     accountDeletionMethod() { return 'demo'; },
-    async deleteAccount() { for (const k of Object.keys(D.attendance)) if (D.attendance[k].uid === D.me.uid) delete D.attendance[k]; D.questions = D.questions.filter(q => q.uid !== D.me.uid); if (D.surveys) for (const k of Object.keys(D.surveys)) if (D.surveys[k].uid === D.me.uid) delete D.surveys[k]; delete D.users[D.me.uid]; delete D.deepApps[D.me.uid]; if (D.assign) delete D.assign[D.me.uid]; if (D.rollcall) for (const k of Object.keys(D.rollcall)) if (D.rollcall[k].uid === D.me.uid) delete D.rollcall[k]; if (D.reads) delete D.reads[D.me.uid]; if (D.dlg) { delete D.dlg.votes[D.me.uid]; delete D.dlg.assign[D.me.uid]; if (D.dlg.surveys) delete D.dlg.surveys[D.me.uid]; for (const t of Object.values(D.dlg.opinions || {})) for (const id of Object.keys(t)) if (id.startsWith(`${D.me.uid}_`)) delete t[id]; } return api.signOut(); },
+    async deleteAccount() { for (const k of Object.keys(D.attendance)) if (D.attendance[k].uid === D.me.uid) delete D.attendance[k]; D.questions = D.questions.filter(q => q.uid !== D.me.uid); if (D.surveys) for (const k of Object.keys(D.surveys)) if (D.surveys[k].uid === D.me.uid) delete D.surveys[k]; delete D.users[D.me.uid]; delete D.deepApps[D.me.uid]; if (D.assign) delete D.assign[D.me.uid]; if (D.rollcall) for (const k of Object.keys(D.rollcall)) if (D.rollcall[k].uid === D.me.uid) delete D.rollcall[k]; if (D.reads) delete D.reads[D.me.uid]; if (D.dlg) { delete D.dlg.votes[D.me.uid]; delete D.dlg.assign[D.me.uid]; if (D.dlg.surveys) delete D.dlg.surveys[D.me.uid]; if (D.dlg.checkins) delete D.dlg.checkins[D.me.uid]; for (const t of Object.values(D.dlg.opinions || {})) for (const id of Object.keys(t)) if (id.startsWith(`${D.me.uid}_`)) delete t[id]; } return api.signOut(); },
     async staffRole() { return staffRoleOf(D.staff[api.user.uid]); },
     async isStaff() { return ["admin", "staff"].includes(await api.staffRole()); },
     async getProfile() { return D.users[api.user.uid] || null; },
@@ -711,7 +717,16 @@ function demoBackend({ seeded = false } = {}) {
       g.surveys[api.user.uid] = { a: [...a], at: Date.now() }; save();
     },
     watchDlgSurveys(cb) { return sub(() => cb(Object.values(dlg().surveys || {}).map(x => ({ a: x.a })))); },
-    async resetDialogue() { const g = dlg(); Object.assign(g, { state: { phase: "setup", program: g.state?.program || "3h", rehearsal: g.state?.rehearsal === true }, votes: {}, tables: [], assign: {}, notes: {}, sums: {}, opinions: {}, surveys: {} }); save(); },
+    watchCheckinCode(cb) { return sub(() => cb(dlg().checkinCode || "")); },
+    async setCheckinCode(code) { dlg().checkinCode = code || ""; save(); },
+    watchCheckins(cb) { return sub(() => cb(Object.keys(dlg().checkins || {}))); },
+    watchMyCheckin(cb) { return sub(() => cb(!!(dlg().checkins || {})[api.user?.uid])); },
+    async checkIn(code) {
+      const g = dlg();
+      if (!g.checkinCode || code !== g.checkinCode || !["setup", "voting", "closed"].includes(g.state?.phase)) throw Object.assign(new Error("입장 코드가 맞지 않음"), { code: "permission-denied" });
+      g.checkins = { ...(g.checkins || {}), [api.user.uid]: Date.now() }; save();
+    },
+    async resetDialogue() { const g = dlg(); Object.assign(g, { state: { phase: "setup", program: g.state?.program || "3h", rehearsal: g.state?.rehearsal === true }, votes: {}, tables: [], assign: {}, notes: {}, sums: {}, opinions: {}, surveys: {}, checkins: {}, checkinCode: "" }); save(); },
     watchPurgeLog(cb) { return sub(() => cb([...(D.purgeLog || [])])); },
     watchAuditLog(cb) { return sub(() => cb([...(D.audit || [])].reverse().slice(0, 100))); },
     watchErrors(cb) { return sub(() => cb([...(D.errors || [])].reverse().slice(0, 50))); },
@@ -722,7 +737,7 @@ function demoBackend({ seeded = false } = {}) {
       const counts = { users: Object.keys(D.users).filter(u => !keep.has(u)).length, attendance: Object.keys(D.attendance).length, questions: D.questions.length, deepApps: Object.keys(D.deepApps).length, surveys: Object.keys(D.surveys || {}).length, certs: Object.keys(D.certs || {}).length, rollcall: Object.keys(D.rollcall || {}).length };
       for (const u of Object.keys(D.users)) if (!keep.has(u)) delete D.users[u];
       Object.assign(D, { attendance: {}, questions: [], deepApps: {}, surveys: {}, certs: {}, links: {}, onlineCodes: {}, reads: {}, assign: {}, rollcall: {}, invites: {} });
-      if (D.dlg) Object.assign(D.dlg, { votes: {}, tables: [], assign: {}, notes: {}, sums: {}, opinions: {}, surveys: {} });
+      if (D.dlg) Object.assign(D.dlg, { votes: {}, tables: [], assign: {}, notes: {}, sums: {}, opinions: {}, surveys: {}, checkins: {}, checkinCode: "" });
       D.purgeLog = [{ at: Date.now(), by: api.user.uid, counts, until }, ...(D.purgeLog || [])]; save();
       return counts;
     }

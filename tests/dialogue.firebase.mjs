@@ -237,4 +237,24 @@ test('2.1.0 작업 기록은 운영진이 쓰고 관리자만 읽으며 고치�
   await assertSucceeds(getDocs(collection(db('operator'), 'errorLog')));
   await assertFails(deleteDoc(doc(db('operator'), 'errorLog', 'e_m1')));
   await assertSucceeds(deleteDoc(doc(db('chief'), 'errorLog', 'e_m1')));
+test('2.1.0 현장 입장 확인: 코드는 운영진만 보고, 자문위원은 맞는 코드로 토론 전에만 1회', async () => {
+  const op = db('operator');
+  const code = (uid, c) => setDoc(doc(db(uid), 'dlgCheckinCode', 'current'), { code: c, ...stamp(uid) });
+  const ci = (uid, c) => setDoc(doc(db(uid), 'dlgCheckin', uid), { code: c, at: serverTimestamp() });
+  await assertFails(ci('m1', '1234'));                           // 코드 없음
+  await assertSucceeds(code('operator', '1234'));
+  await assertFails(code('operator', '12a4'));
+  await assertFails(code('m1', '5555'));
+  await assertFails(getDoc(doc(db('m1'), 'dlgCheckinCode', 'current')));
+  await assertSucceeds(getDoc(doc(op, 'dlgCheckinCode', 'current')));
+  await assertFails(ci('m1', '9999'));                           // 틀린 코드
+  await assertFails(ci('youth', '1234'));
+  await assertFails(setDoc(doc(db('m1'), 'dlgCheckin', 'm2'), { code: '1234', at: serverTimestamp() }));
+  await assertSucceeds(ci('m1', '1234'));
+  await assertFails(ci('m1', '1234'));                           // 다시 쓰기 불가
+  await assertSucceeds(getDoc(doc(db('m1'), 'dlgCheckin', 'm1')));
+  await assertFails(getDocs(collection(db('m1'), 'dlgCheckin')));
+  await assertSucceeds(getDocs(collection(op, 'dlgCheckin')));
+  await setPhase('discussion');
+  await assertFails(ci('m2', '1234'));                           // 토론 시작 뒤
 });

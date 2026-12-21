@@ -558,6 +558,28 @@ service cloud.firestore {
         && request.resource.data.at == request.time;
       allow delete: if isStaff() || ownSlip(id);
     }
+    // 2.1.0 행사 당일 입장 확인: 운영진이 4자리 입장 코드를 대형 화면에 띄우고, 자문위원이 앱에서 입력(1인 1회)
+    // 코드는 운영진만 읽음(현장에 온 사람만 앎). 토론 시작 전(준비·투표·마감)에만 입장 확인
+    function checkinCodePath() { return /databases/$(database)/documents/dlgCheckinCode/current; }
+    match /dlgCheckinCode/{doc} {
+      allow read: if isStaff();
+      allow write: if isStaff() && doc == 'current'
+        && request.resource.data.keys().hasOnly(['code', 'at', 'by'])
+        && request.resource.data.code is string && request.resource.data.code.matches('^[0-9]{4}$')
+        && stamped();
+      allow delete: if isStaff();
+    }
+    match /dlgCheckin/{uid} {
+      allow get: if isStaff() || signedIn() && uid == me();
+      allow list: if isStaff();
+      allow create: if signedIn() && uid == me() && dialogueMember(me())
+        && dlgPhase() in ['setup', 'voting', 'closed']
+        && exists(checkinCodePath())
+        && request.resource.data.keys().hasOnly(['code', 'at'])
+        && request.resource.data.code == get(checkinCodePath()).data.code
+        && request.resource.data.at == request.time;
+      allow delete: if isStaff() || signedIn() && uid == me();
+    }
     // 2.1.0 사회적 대화 만족도: 토론 종료 뒤 1인 1회, 4문항 1~5점. 개별 응답은 본인·운영진만, 보고서에는 평균만
     function score(v) { return v is int && v >= 1 && v <= 5; }
     match /dlgSurveys/{uid} {

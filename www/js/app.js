@@ -15,7 +15,7 @@ const isPendingMember = u => u.memberType === "자문위원" && u.memberVerified
 const memberFields = (d, px) => d.memberType !== "자문위원" ? "" : `<div class="row" style="gap:8px"><label class="f" style="flex:1">자문위원 기수<select id="${px}Term">${TERMS.map(t => `<option ${d.memberTerm === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label class="f" style="flex:1.4">위촉 번호 (선택)<input id="${px}MemNo" maxlength="20" value="${esc(d.memberNo || "")}" placeholder="위촉장 번호"></label></div><p class="small muted" style="margin:-4px 0 4px">자문위원은 운영진이 명단과 대조해 인증한 뒤 '인증됨'으로 표시돼요. 그전까지는 '인증 대기'예요.</p>`;
 import { initCompat } from "./compat.js";
 import { overdueQuestions, weeklySummary, purgeNotice, AUDIT_LABEL, ERROR_LIMIT, QUESTION_OVERDUE_H } from "./ops.js";
-import { fromPairs, DIALOGUE, PHASE_LABEL, PROGRAMS, programMinutes, programSchedule, isDialogueMember, sortTopics, tallyVotes, pickTopics, planTables, remainingMs, fmtRemain, summaryFlags, SUMMARY_NOTICE, AI_NOTICE, OPINION, DLG_SURVEY, REHEARSAL_NOTICE, surveyAverages, dialogueReport } from "./dialogue.js";
+import { fromPairs, DIALOGUE, PHASE_LABEL, PROGRAMS, programMinutes, programSchedule, isDialogueMember, sortTopics, tallyVotes, pickTopics, planTables, remainingMs, fmtRemain, summaryFlags, SUMMARY_NOTICE, AI_NOTICE, OPINION, DLG_SURVEY, REHEARSAL_NOTICE, surveyAverages, dialogueReport, tableForecast, checkinCodeOk } from "./dialogue.js";
 import { initI18n, langChips, toHelperQuery, currentLang } from "./i18n.js";
 import { privacyHtml, termsHtml, permissionsHtml, consentTable, CONSENT_REQUIRED, CONSENT_OPTIONAL, CONSENT_PHOTO } from "./legal.js";
 
@@ -26,6 +26,8 @@ const deletionPage = !isNative && new URLSearchParams(location.search).get('acco
 // 수료증 진위 확인 주소(?verify=BS27-XXXXXX): 로그인 없이 발급 여부만 보여 줌
 // 외부 심사위원 초대 주소(?judge=코드): 로그인 뒤 코드 입력 창을 미리 채워 엶
 let judgeInviteParam = isNative ? "" : String(new URLSearchParams(location.search).get('judge') || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+// 2.1.0 행사장 대형 화면 QR(?checkin=1234)로 들어오면 입장 코드를 미리 채움
+const checkinParam = isNative ? "" : String(new URLSearchParams(location.search).get('checkin') || "").replace(/\D/g, "").slice(0, 4);
 const verifyNo = isNative ? "" : String(new URLSearchParams(location.search).get('verify') || "").trim().toUpperCase();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -2029,7 +2031,11 @@ Object.assign(VIEWS, {
     const head = `${rehearsalBar()}<section class="card">${cardH("사회적 대화", phasePill())}<p class="small muted" style="margin:0">고정 주제 ${fixed.length}개와 현장 투표로 고른 선택 주제 ${DIALOGUE.pick}개를 테이블별로 동시에 ${DIALOGUE.minutes}분 토론해요. 한 분은 한 테이블에만 앉아요.</p>${myTableRow() ? "" : timerHtml("dlgTimerP")}</section>`;
     if (!S.topics.length) return head + `<section class="card">${empty("chat", "주제를 준비하고 있어요", "운영진이 주제를 올리면 여기에 보여요.")}</section>${programCard()}`;
     let body = "";
-    if (st.phase === "setup") body = `<section class="card">${cardH("토론 주제(안)")}${topicList([...fixed, ...choice])}<p class="small muted" style="margin:10px 0 0">선택 주제 ${choice.length}개 중 ${DIALOGUE.pick}개는 행사 당일 투표로 정해요.</p></section>`;
+    if (["setup", "voting", "closed"].includes(st.phase)) body += S.myCheckin
+      ? `<section class="card">${cardH("현장 입장", `<span class="pill p-ok">${ic("check")}입장 확인</span>`)}<p class="small muted" style="margin:0">입장이 확인됐어요. 테이블 배정에 들어가요.</p></section>`
+      : `<section class="card">${cardH("현장 입장 확인")}<p class="small muted" style="margin:0 0 8px">행사장에 오시면 대형 화면의 QR을 찍거나 4자리 입장 코드를 넣어 주세요. 입장한 분만 테이블에 배정돼요.</p>
+        <div class="row" style="gap:8px"><input id="ciCode" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="입장 코드 4자리" placeholder="0000" value="${esc(S.ciDraft ?? checkinParam)}" style="flex:1;min-width:0;font-size:1.2rem;letter-spacing:.3em;text-align:center;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface)"><button class="btn" id="ciBtn">입장 확인</button></div></section>`;
+    if (st.phase === "setup") body += `<section class="card">${cardH("토론 주제(안)")}${topicList([...fixed, ...choice])}<p class="small muted" style="margin:10px 0 0">선택 주제 ${choice.length}개 중 ${DIALOGUE.pick}개는 행사 당일 투표로 정해요.</p></section>`;
     if (st.phase === "voting") {
       const pick = S.dlgPick || [];
       body = S.myVote ? `<section class="card">${cardH("투표 완료", `<span class="pill p-ok">${ic("check")}1인 1회</span>`)}${topicList(S.myVote.map(topicById).filter(Boolean))}<p class="small muted" style="margin:10px 0 0">결과는 투표가 마감된 뒤에 보여요.</p></section>`
@@ -2088,6 +2094,11 @@ Object.assign(VIEWS, {
       ${st.phase !== "setup" && st.phase !== "voting" ? `<p class="small muted" style="margin:10px 0 0">확정 주제 ${(st.chosen || []).length}개 · 투표 ${st.voters || 0}명</p>` : ""}
     </section>
     ${programCard()}
+    ${["setup", "voting", "closed"].includes(st.phase) ? `<section class="card">${cardH("현장 입장 확인", `<span class="small muted">입장 ${S.checkins.length}명 / 자격 ${members.length}명</span>`)}
+      <p class="small muted" style="margin:0 0 10px">입장 코드를 만들어 대형 화면에 띄우면, 자문위원이 QR이나 4자리 코드로 입장을 확인해요. 입장한 분이 있으면 자동 배정은 입장한 분만으로 해요.</p>
+      ${S.checkinCode ? `<p style="margin:0 0 8px">입장 코드 <b class="num" style="font-size:1.6rem;letter-spacing:.2em">${esc(S.checkinCode)}</b></p>` : ""}
+      <p class="small" style="margin:0 0 10px">예상 테이블 <b>${tableForecast(S.checkins.length || members.length, (st.chosen || []).length || 6)}개</b> (${S.checkins.length ? "입장" : "자격"} 인원 기준, 주제당 1개·10명 넘으면 나눔)</p>
+      <div class="row wrap" style="gap:8px"><button class="btn ghost" id="ciMake">${S.checkinCode ? "새 코드로 바꾸기" : "입장 코드 만들기"}</button>${S.checkinCode ? '<button class="btn ghost" id="ciStop">입장 확인 닫기</button>' : ""}</div></section>` : ""}
     <section class="card">${cardH("토론 주제", `<span class="pill ${fixed.length === 3 && choice.length === 5 ? "p-ok" : "p-warn"}">고정 ${fixed.length} · 선택 ${choice.length}</span>`)}
       <p class="small muted" style="margin:0 0 8px">기준(안): 고정 3개 + 선택 5개. 특정 정책 찬반을 묻는 문장은 피하고 사무처 사전 검토를 거쳐요.</p>
       <div class="list">${sorted.map(t => `<div class="li"><div class="dot">${t.kind === "fixed" ? "고정" : "선택"}</div><div class="body"><div class="k" data-noi18n>${esc(t.title)}</div><div class="small muted">순서 ${t.order}${st.phase !== "setup" && t.kind === "choice" ? ` · ${(st.tally?.[t.id] ?? S.liveTally?.[t.id] ?? 0)}표` : ""}</div></div><button class="btn ghost mini" data-topic-edit="${esc(t.id)}">고치기</button></div>`).join("")}</div>
@@ -2140,7 +2151,7 @@ function dlgSurveySheet() {
 function dlgReportSheet() {
   const t = dialogueReport({
     title: `${APP.year} ${APP.name} 사회적 대화`, date: fmtDate(todayStr()), state: S.dlg, topics: S.topics, tables: S.tables,
-    assign: S.tableAssign, members: S.users.filter(isDialogueMember).length, summaries: S.summaries,
+    assign: S.tableAssign, members: S.users.filter(isDialogueMember).length, checkins: S.checkins.length, summaries: S.summaries,
     opinions: S.opinions, surveys: S.dlgSurveys, notes: S.notes
   });
   sheet(`<h2 style="margin:0 0 6px;font-size:1.05rem">사회적 대화 결과보고서 초안</h2><p class="small muted" style="margin:0 0 10px">앱에 쌓인 숫자와 공개된 정리문으로 채운 초안이에요. 복사해서 한글 문서에 붙여 넣고 담당자가 검토해 주세요.</p><textarea id="dRpt" rows="16" data-noi18n style="width:100%;font-size:.8rem;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--surface)">${esc(t)}</textarea><button class="btn block" style="margin-top:10px" id="cpDRpt">복사</button>`);
@@ -2203,7 +2214,9 @@ function topicSheet(id) {
 // 대형 화면(행사장 송출): 투표 막대 또는 남은 시간
 function bigScreen() {
   const choice = sortTopics(S.topics).filter(t => t.kind === "choice").map(t => t.id);
-  sheet(`<div class="dlg-big"><h2>사회적 대화 · ${PHASE_LABEL[S.dlg.phase]}${S.dlg.rehearsal ? " (리허설)" : ""}</h2>${S.dlg.phase === "voting" ? `<p>투표 ${S.votes.length}명 · 결과는 마감 뒤 확정</p>${tallyBars(choice, true)}` : S.dlg.phase === "discussion" ? `<b class="dlg-bigtime" data-dlg-timer>${fmtRemain(remainingMs(S.dlg.startAt))}</b>` : `<ol>${(S.dlg.chosen || []).map(id => `<li data-noi18n>${esc(topicTitle(id))}</li>`).join("")}</ol>`}</div>`);
+  const ci = S.checkinCode && ["setup", "voting", "closed"].includes(S.dlg.phase)
+    ? `<div class="row" style="gap:16px;align-items:center;justify-content:center;margin:0 0 12px"><div style="width:140px;background:#fff;padding:8px;border-radius:8px">${qrSvg(`${location.origin}${location.pathname}?checkin=${S.checkinCode}`)}</div><div><p style="margin:0">입장 코드</p><b class="num" style="font-size:3rem;letter-spacing:.2em">${esc(S.checkinCode)}</b><p style="margin:0">입장 ${S.checkins.length}명</p></div></div>` : "";
+  sheet(`<div class="dlg-big"><h2>사회적 대화 · ${PHASE_LABEL[S.dlg.phase]}${S.dlg.rehearsal ? " (리허설)" : ""}</h2>${ci}${S.dlg.phase === "voting" ? `<p>투표 ${S.votes.length}명 · 결과는 마감 뒤 확정</p>${tallyBars(choice, true)}` : S.dlg.phase === "discussion" ? `<b class="dlg-bigtime" data-dlg-timer>${fmtRemain(remainingMs(S.dlg.startAt))}</b>` : `<ol>${(S.dlg.chosen || []).map(id => `<li data-noi18n>${esc(topicTitle(id))}</li>`).join("")}</ol>`}</div>`);
 }
 async function setPhase(patch) {
   try { await B.setDialogue({ ...S.dlg, ...patch }); return true; }
@@ -2229,7 +2242,9 @@ async function closeVote() {
   if (await setPhase({ phase: "closed", chosen: [...fixed, ...chosen], tally: counts, voters: S.votes.length })) toast("주제가 확정됐어요. 이제 자동 배정을 눌러 주세요");
 }
 function autoPlan() {
-  const members = S.users.filter(isDialogueMember);
+  const all = S.users.filter(isDialogueMember), inRoom = new Set(S.checkins);
+  // 행사 당일 자동화: 입장 확인한 분이 있으면 그분들만 배정
+  const members = inRoom.size ? all.filter(u => inRoom.has(u.uid)) : all;
   if (!members.length) return toast("참여 자격이 있는 자문위원이 없어요");
   const picks = fromPairs(S.votes.map(v => [v.uid, v.picks]));
   try {
@@ -2237,7 +2252,7 @@ function autoPlan() {
     // 진행자·서기 기본값: 테이블 앞 두 사람(운영진이 바꿀 수 있음)
     S.dlgPlan = { tables: p.tables.map(t => ({ ...t, facilitator: t.uids[0] || "", scribe: t.uids[1] || "" })), assign: p.assign };
     render();
-    toast(`${p.tables.length}개 테이블로 나눴어요. 진행자·서기를 확인하고 저장해 주세요`);
+    toast(`${inRoom.size ? `입장 ${members.length}명으로 ` : ""}${p.tables.length}개 테이블로 나눴어요. 진행자·서기를 확인하고 저장해 주세요`);
   } catch (e) { toast(e.message); }
 }
 
@@ -2283,6 +2298,13 @@ Object.assign(BIND, {
       if (S.sumDraft != null && !await saveSum()) return;
       try { await B.checkSummary(n); toast("확인했어요. 운영진 승인 뒤 공개돼요"); } catch (e) { toast("처리하지 못했어요"); }
     };
+    if ($("#ciCode")) $("#ciCode").oninput = e => { S.ciDraft = e.target.value.replace(/\D/g, "").slice(0, 4); e.target.value = S.ciDraft; };
+    if ($("#ciBtn")) $("#ciBtn").onclick = async () => {
+      const code = (S.ciDraft ?? checkinParam ?? "").trim();
+      if (!checkinCodeOk(code)) return toast("입장 코드 4자리를 넣어 주세요");
+      try { await B.checkIn(code); S.ciDraft = null; toast("입장을 확인했어요"); }
+      catch (e) { toast(e.code === "permission-denied" ? "입장 코드가 맞지 않거나 입장 확인이 닫혔어요" : "보내지 못했어요. 연결을 확인해 주세요"); }
+    };
     if ($("#opText")) $("#opText").oninput = e => { S.opDraft = e.target.value; };
     if ($("#opSend")) $("#opSend").onclick = async () => {
       const text = (S.opDraft || "").trim(); if (!text) return toast("쪽지 내용을 적어 주세요");
@@ -2300,6 +2322,11 @@ Object.assign(BIND, {
     $("#dlgProgram").onchange = e => setPhase({ program: e.target.value });
     $("#dlgScreen").onclick = bigScreen;
     $("#dlgReportBtn").onclick = dlgReportSheet;
+    if ($("#ciMake")) $("#ciMake").onclick = async () => {
+      const buf = new Uint32Array(1); crypto.getRandomValues(buf); const code = String(1000 + buf[0] % 9000);
+      try { await B.setCheckinCode(code); toast(`입장 코드 ${code}를 만들었어요. 대형 화면에 띄워 주세요`); } catch (e) { toast("만들지 못했어요"); }
+    };
+    if ($("#ciStop")) $("#ciStop").onclick = async () => { try { await B.setCheckinCode(""); toast("입장 확인을 닫았어요"); } catch (e) { toast("닫지 못했어요"); } };
     if ($("#dlgRehearsal")) $("#dlgRehearsal").onchange = async e => {
       const on = e.target.checked;
       if (!await confirmSheet(on ? "리허설로 진행할까요?" : "실제 행사로 바꿀까요?", on ? "모든 화면과 결과보고서에 '리허설' 표시가 붙어요. 끝나면 초기화해 주세요." : "'리허설' 표시가 사라져요. 리허설 기록은 먼저 초기화해 주세요.", on ? "리허설로" : "실제 행사로")) { e.target.checked = !on; return; }
@@ -2381,15 +2408,18 @@ function startDialogue(staffSide) {
     push(B.watchTableAssign(r => { S.tableAssign = r; refreshDlg(); }));
     push(B.watchSummaries(r => { S.summaries = r; refreshDlg(); }));
     push(B.watchDlgSurveys(r => { S.dlgSurveys = r; refreshDlg(); }));
+    push(B.watchCheckins(r => { S.checkins = r; refreshDlg(); }));
+    push(B.watchCheckinCode(r => { S.checkinCode = r; refreshDlg(); }));
   } else {
     push(B.watchMyVote(r => { S.myVote = r; refreshDlg(); }));
     push(B.watchMyTable(r => { S.myTable = r; syncTableSubs(); refreshDlg(); }));
     push(B.watchPublishedSummaries(r => { S.published = r; refreshDlg(); }));
     push(B.watchMyDlgSurvey(r => { S.myDlgSurvey = r; refreshDlg(); }));
+    push(B.watchMyCheckin(r => { S.myCheckin = r; refreshDlg(); }));
   }
   push(() => { tableSubs.forEach(u => u?.()); tableSubs = []; tableSubKey = ""; S._dlgCommon = S._dlgStaff = S._dlgMember = false; });
 }
-const DLG_BLANK = () => ({ opinions: {}, myOpinions: [], opDraft: "", opSending: false, dlgSurveys: [], myDlgSurvey: false, dlg: { phase: "setup", program: "3h", rehearsal: false, chosen: [], tally: {}, voters: 0, startAt: null }, topics: [], tables: [], votes: [], liveTally: {}, tableAssign: {}, summaries: [], published: [], notes: {}, noteDraft: {}, myVote: null, myTable: null, mySummary: null, sumDraft: null, dlgPick: [], dlgPlan: null, dlgEdit: null, dlgDirty: false });
+const DLG_BLANK = () => ({ checkins: [], checkinCode: "", myCheckin: false, ciDraft: null, opinions: {}, myOpinions: [], opDraft: "", opSending: false, dlgSurveys: [], myDlgSurvey: false, dlg: { phase: "setup", program: "3h", rehearsal: false, chosen: [], tally: {}, voters: 0, startAt: null }, topics: [], tables: [], votes: [], liveTally: {}, tableAssign: {}, summaries: [], published: [], notes: {}, noteDraft: {}, myVote: null, myTable: null, mySummary: null, sumDraft: null, dlgPick: [], dlgPlan: null, dlgEdit: null, dlgDirty: false });
 Object.assign(S, DLG_BLANK());
 
 /* ───────── 데이터 구독 ───────── */

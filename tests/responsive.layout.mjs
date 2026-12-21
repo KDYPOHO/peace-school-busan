@@ -112,3 +112,42 @@ for (const [engineName, engine] of engines) {
     }
   });
 }
+
+// 2.1.0 행사 마무리를 웹(PC·휴대폰 폭)에서 실제로 눌러 봄: 의견 쪽지 보내기, 운영진 결과보고서 초안
+if (engines.length) test('웹: 의견 쪽지를 보내면 진행자 목록에 오고, 운영진은 결과보고서 초안을 봄', async () => {
+  const { server, url } = await serve();
+  const [, engine] = engines[0];
+  const launch = engines[0][0] === 'chromium' && process.env.PSB_CHROMIUM_PATH ? { executablePath: process.env.PSB_CHROMIUM_PATH } : {};
+  const browser = await engine.launch(launch);
+  try {
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      const where = `${width}×${height}`;
+      const p = await browser.newPage({ viewport: { width, height } });
+      await p.goto(url);
+      await p.locator('[data-demo="p"]').click();
+      await p.locator('[data-tab="dlg"]').click();
+      await p.locator('#opText').fill('청년 참여 사례를 더 듣고 싶어요');
+      await p.locator('#opSend').click();
+      await p.getByText('1 / 3', { exact: true }).waitFor();
+      await p.getByText('우리 테이블 의견 쪽지').waitFor();
+      assert.ok(await p.getByText('청년 참여 사례를 더 듣고 싶어요').count() >= 1, `${where}: 보낸 쪽지가 진행자 목록에 없음`);
+      const d = await measure(p);
+      assert.deepEqual(d.overflow, [], `${where} 의견 쪽지: 본문 밖으로 넘친 요소`);
+      await p.close();
+
+      const a = await browser.newPage({ viewport: { width, height } });
+      await a.goto(url);
+      await a.locator('[data-demo="a"]').click();
+      await a.locator('[data-tab="course"]').click();
+      await a.locator('#dlgReportBtn').click();
+      const report = await a.locator('#dRpt').inputValue();
+      assert.match(report, /사회적 대화 결과보고\(초안\)/, `${where}: 결과보고서 제목`);
+      assert.match(report, /의견 쪽지 합계: \d+건/, `${where}: 의견 쪽지 집계`);
+      assert.match(report, /5\. 만족도 조사/, `${where}: 만족도 항목`);
+      await a.close();
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});

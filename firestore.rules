@@ -234,6 +234,30 @@ service cloud.firestore {
 
     match /courseSchedule/{id} {
       allow read: if canUseCourse();
+      // 2.1.0 운영진이 앱에서 강의 일정·제목·장소를 고침(1~5강만). 시각 순서 검사, 고친 사람·시각 기록
+      allow create, update: if isStaff() && id in ['1', '2', '3', '4', '5']
+        && request.resource.data.keys().hasOnly(['start', 'end', 'opensAt', 'closesAt', 'title', 'place', 'at', 'by'])
+        && request.resource.data.start is timestamp && request.resource.data.end is timestamp
+        && request.resource.data.opensAt is timestamp && request.resource.data.closesAt is timestamp
+        && request.resource.data.opensAt <= request.resource.data.start
+        && request.resource.data.start < request.resource.data.end
+        && request.resource.data.end <= request.resource.data.closesAt
+        && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 80
+        && request.resource.data.get('place', '') is string && request.resource.data.get('place', '').size() <= 80
+        && request.resource.data.at == request.time && request.resource.data.by == me();
+    }
+    // 2.1.0 강사 소개: 운영진이 강사 본인 게시 동의를 받은 뒤 입력(동의 확인 칸 필수)
+    match /lecturers/{n} {
+      allow read: if canUseCourse();
+      allow create, update: if isStaff() && n in ['1', '2', '3', '4', '5']
+        && request.resource.data.keys().hasOnly(['name', 'bio', 'photo', 'consent', 'at', 'by'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40
+        && request.resource.data.get('bio', '') is string && request.resource.data.get('bio', '').size() <= 300
+        && request.resource.data.get('photo', '') is string
+        && (request.resource.data.get('photo', '') == '' || request.resource.data.photo.matches('^https://[^\\s]{1,480}$'))
+        && request.resource.data.consent == true
+        && request.resource.data.at == request.time && request.resource.data.by == me();
+      allow delete: if isStaff();
     }
 
     function seatPath(n) {
@@ -440,7 +464,8 @@ service cloud.firestore {
     match /dialogue/{doc} {
       allow read: if inDialogue();
       allow write: if isStaff() && doc == 'state'
-        && request.resource.data.keys().hasOnly(['phase', 'program', 'chosen', 'tally', 'voters', 'startAt', 'at', 'by'])
+        && request.resource.data.keys().hasOnly(['phase', 'program', 'rehearsal', 'chosen', 'tally', 'voters', 'startAt', 'at', 'by'])
+        && request.resource.data.get('rehearsal', false) is bool
         && request.resource.data.phase in ['setup', 'voting', 'closed', 'discussion', 'done']
         && request.resource.data.get('program', '3h') in ['3h', '4h']
         && request.resource.data.get('chosen', []) is list && request.resource.data.get('chosen', []).size() <= 12
@@ -539,6 +564,108 @@ service cloud.firestore {
           && request.resource.data.status == 'published'
           && request.resource.data.publishedBy == me() && request.resource.data.publishedAt == request.time;
       allow delete: if isStaff();
+    }
+
+    // 2.1.0 의견 쪽지: 배정된 자기 테이블에만, 토론 중·종료 뒤, 1인 3장(문서 ID = uid_1~3), 300자, 이름 없이
+    // 그 테이블 진행자·서기와 운영진만 읽음. 본인은 자기 쪽지만 확인·삭제
+    function ownSlip(id) { return signedIn() && id.matches('^' + me() + '_[1-3]$'); }
+    function assignPath() { return /databases/$(database)/documents/tableAssign/$(me()); }
+    match /tableOpinions/{n}/opinions/{id} {
+      allow get: if isStaff() || signedIn() && tableRole(n) || ownSlip(id);
+      allow list: if isStaff() || signedIn() && tableRole(n);
+      allow create: if tableNo(n) && ownSlip(id) && dialogueMember(me())
+        && exists(assignPath()) && string(get(assignPath()).data.table) == n
+        && dlgPhase() in ['discussion', 'done']
+        && request.resource.data.keys().hasOnly(['text', 'at'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 300
+        && request.resource.data.at == request.time;
+      allow delete: if isStaff() || ownSlip(id);
+    }
+    // 2.1.0 행사 당일 입장 확인: 운영진이 4자리 입장 코드를 대형 화면에 띄우고, 자문위원이 앱에서 입력(1인 1회)
+    // 코드는 운영진만 읽음(현장에 온 사람만 앎). 토론 시작 전(준비·투표·마감)에만 입장 확인
+    function checkinCodePath() { return /databases/$(database)/documents/dlgCheckinCode/current; }
+    match /dlgCheckinCode/{doc} {
+      allow read: if isStaff();
+      allow write: if isStaff() && doc == 'current'
+        && request.resource.data.keys().hasOnly(['code', 'at', 'by'])
+        && request.resource.data.code is string && request.resource.data.code.matches('^[0-9]{4}$')
+        && stamped();
+      allow delete: if isStaff();
+    }
+    match /dlgCheckin/{uid} {
+      allow get: if isStaff() || signedIn() && uid == me();
+      allow list: if isStaff();
+      allow create: if signedIn() && uid == me() && dialogueMember(me())
+        && dlgPhase() in ['setup', 'voting', 'closed']
+        && exists(checkinCodePath())
+        && request.resource.data.keys().hasOnly(['code', 'at'])
+        && request.resource.data.code == get(checkinCodePath()).data.code
+        && request.resource.data.at == request.time;
+      allow delete: if isStaff() || signedIn() && uid == me();
+    }
+    // 2.1.0 사회적 대화 만족도: 토론 종료 뒤 1인 1회, 4문항 1~5점. 개별 응답은 본인·운영진만, 보고서에는 평균만
+    function score(v) { return v is int && v >= 1 && v <= 5; }
+    match /dlgSurveys/{uid} {
+      allow get: if isStaff() || signedIn() && uid == me();
+      allow list: if isStaff();
+      allow create: if signedIn() && uid == me() && dialogueMember(me()) && dlgPhase() == 'done'
+        && request.resource.data.keys().hasOnly(['a', 'at'])
+        && request.resource.data.a is list && request.resource.data.a.size() == 4
+        && score(request.resource.data.a[0]) && score(request.resource.data.a[1])
+        && score(request.resource.data.a[2]) && score(request.resource.data.a[3])
+        && request.resource.data.at == request.time;
+      allow delete: if isStaff() || signedIn() && uid == me();
+    }
+
+    // 2.1.0 운영진 작업 기록: 운영진이 남기고(앱이 자동으로), 고치거나 지울 수 없음. 이름·글 내용 없이 기능·대상 ID·건수만
+    match /auditLog/{id} {
+      allow read: if isAdmin();
+      allow create: if isStaff()
+        && request.resource.data.keys().hasOnly(['action', 'target', 'at', 'by'])
+        && request.resource.data.action is string && request.resource.data.action.matches('^[a-zA-Z]{3,30}$')
+        && request.resource.data.target is string && request.resource.data.target.size() <= 80
+        && request.resource.data.at == request.time && request.resource.data.by == me();
+    }
+    // 2.1.0 운영 오류 기록: 로그인한 사람의 앱이 오류 내용만(개인정보 지운 뒤) 남김. 운영진만 봄, 관리자만 지움
+    match /errorLog/{id} {
+      allow read: if isStaff();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['msg', 'where', 'ver', 'at', 'by'])
+        && request.resource.data.msg is string && request.resource.data.msg.size() > 0 && request.resource.data.msg.size() <= 300
+        && request.resource.data.where is string && request.resource.data.where.size() <= 40
+        && request.resource.data.ver is string && request.resource.data.ver.size() <= 20
+        && request.resource.data.at == request.time && request.resource.data.by == me();
+      allow delete: if isAdmin();
+    }
+
+    // 2.1.0 예약 공지: 운영진이 게시 시각을 정해 두면 30분마다 도는 발송 프로그램(또는 운영진 앱)이 공지로 올림
+    match /scheduledNotices/{id} {
+      allow read, delete: if isStaff();
+      allow create, update: if isStaff() && id.matches('^[A-Za-z0-9_-]{1,40}$')
+        && request.resource.data.keys().hasOnly(['title', 'body', 'audience', 'publishAt', 'kind', 'at', 'by'])
+        && request.resource.data.audience == 'all'
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 60
+        && request.resource.data.body is string && request.resource.data.body.size() > 0 && request.resource.data.body.size() <= 1000
+        && request.resource.data.publishAt is timestamp
+        && request.resource.data.get('kind', '') in ['', 'event7', 'event1']
+        && stamped();
+    }
+    // 2.1.0 휴대폰 알림 받을 기기: 본인만 쓰고 지움(문서 ID = 알림 주소 해시 40자). 운영진도 읽지 못하고, 발송 프로그램만 씀
+    match /pushDevices/{id} {
+      allow get, delete: if signedIn() && resource.data.uid == me() || isAdmin();
+      allow list: if signedIn() && resource.data.uid == me() || isAdmin();
+      allow create, update: if signedIn() && id.matches('^[a-f0-9]{40}$')
+        && (resource == null || resource.data.uid == me())
+        && request.resource.data.keys().hasOnly(['uid', 'token', 'platform', 'at'])
+        && request.resource.data.uid == me()
+        && request.resource.data.token is string && request.resource.data.token.size() > 0 && request.resource.data.token.size() <= 4096
+        && request.resource.data.platform in ['web', 'android', 'ios']
+        && request.resource.data.at == request.time;
+    }
+    // 발송 기준 시각(발송 프로그램만 씀, 운영진은 마지막 발송 시각을 봄)
+    match /pushState/{doc} {
+      allow read: if isStaff();
     }
 
     // 그 밖의 모든 경로는 차단

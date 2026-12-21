@@ -163,6 +163,10 @@ button.li:first-child{border-top:0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .ring{--p:0;width:64px;height:64px;border-radius:50%;background:conic-gradient(var(--brand-2) calc(var(--p)*1%),var(--surface-2) 0);display:grid;place-items:center;flex:0 0 auto}
 .ring b{width:50px;height:50px;border-radius:50%;background:var(--surface);display:grid;place-items:center;font-size:.85rem;font-variant-numeric:tabular-nums}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.stat b{display:block;font-size:1.45rem;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.stat b.warn{color:var(--bad)}
+.stat span{font-size:.75rem;color:var(--muted)}
 
 /* ---------- QR ---------- */
 .qr{background:#fff;border-radius:12px;padding:12px;width:200px;height:200px;margin:4px auto 0;display:grid;place-items:center}
@@ -552,8 +556,9 @@ select{max-width:100%}
 .dlg-steps li.now{background:var(--brand-2);border-color:var(--brand-2);color:#fff;font-weight:700}
 .check-li{cursor:pointer;align-items:flex-start}
 .check-li input{width:22px;height:22px;margin:2px 4px 0 0;flex:none;accent-color:var(--brand-2)}
-#noteText,#sumText{width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 12px;font:inherit;font-size:.92rem;line-height:1.55;resize:vertical}
+#noteText,#sumText,#opText{width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 12px;font:inherit;font-size:.92rem;line-height:1.55;resize:vertical}
 .dlg-sum{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--surface-2);line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
+.dlg-rehearsal{margin:0 0 12px;padding:10px 14px;border-radius:12px;border:1px dashed var(--warn,#b7791f);background:var(--surface-2);font-weight:600;font-size:.9rem}
 .dlg-res{border-top:1px solid var(--line);padding:10px 0}
 .dlg-res summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 label.f.mini{font-size:.75rem;min-width:120px}

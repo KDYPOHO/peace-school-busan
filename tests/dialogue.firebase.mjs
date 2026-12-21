@@ -237,6 +237,8 @@ test('2.1.0 작업 기록은 운영진이 쓰고 관리자만 읽으며 고치�
   await assertSucceeds(getDocs(collection(db('operator'), 'errorLog')));
   await assertFails(deleteDoc(doc(db('operator'), 'errorLog', 'e_m1')));
   await assertSucceeds(deleteDoc(doc(db('chief'), 'errorLog', 'e_m1')));
+});
+
 test('2.1.0 현장 입장 확인: 코드는 운영진만 보고, 자문위원은 맞는 코드로 토론 전에만 1회', async () => {
   const op = db('operator');
   const code = (uid, c) => setDoc(doc(db(uid), 'dlgCheckinCode', 'current'), { code: c, ...stamp(uid) });

@@ -46,7 +46,7 @@
 | 구분 | 상태 |
 | --- | --- |
 | 안드로이드 앱 | 앱 안 작은 플러그인(`PsbPushPlugin`)으로 Firebase 클라우드 메시징 알림 주소를 받음. 발송 프로그램이 앱 기기에는 안드로이드가 직접 그리는 알림을 보냄(앱이 꺼져 있어도 표시) |
-| 아이폰 앱 | 다음 단계. 그동안 아이폰은 사파리 '홈 화면에 추가' 웹앱에서 알림을 받음(iOS 16.4 이상) |
+| 아이폰 앱 | 안드로이드와 같은 이름의 플러그인(`PsbPushPlugin.swift`)이 애플 알림 주소(APNs)를 받아 Firebase 알림 주소로 바꿈. 아래 준비가 끝나기 전에는 알림 켜기 단추를 숨김. 그동안 아이폰은 사파리 '홈 화면에 추가' 웹앱에서 알림을 받음(iOS 16.4 이상) |
 | 비용 | 0원 |
 
 ### 안드로이드 앱 준비(사용자 몫, 한 번)
@@ -56,7 +56,11 @@
 ③ 새 설치 파일을 만들어 배포 → '나' 탭 「휴대폰 알림」 켜기
 - google-services.json이 없으면 앱은 알림 켜기 단추를 숨기고 다른 기능은 그대로 동작
 
-### 아이폰 앱(다음 단계, 확인 필요)
+### 아이폰 앱 준비(사용자 몫, 한 번)
 
-- 필요한 것: ① Apple Developer에서 APNs 인증 키(.p8) 만들기 → Firebase 콘솔 클라우드 메시징에 올리기 ② Firebase에 iOS 앱(번들 ID) 등록 → `GoogleService-Info.plist` ③ Xcode에서 Push Notifications 기능 켜기 ④ 맥북 시뮬레이터·실기기 확인
-- ①·②·③은 사용자 몫(애플 계정·서명). 준비되면 iOS 플러그인을 같은 방식으로 붙임
+① Apple Developer → Certificates, IDs & Profiles → Keys → 「+」 → 「Apple Push Notifications service (APNs)」를 켜고 만들기 → `.p8` 파일 내려받기(한 번만 받을 수 있음). Key ID와 Team ID(`9SHB5A798K`)를 적어 둠
+② Firebase 콘솔 → 프로젝트 설정 → 일반 → 「앱 추가」 → Apple → 번들 ID `kr.busan.peaceschool` → 등록 → `GoogleService-Info.plist` 내려받기 → 저장소 `ios/App/App/`에 넣고 Xcode 프로젝트의 App 대상에 추가(공개해도 되는 앱 설정 값)
+③ Firebase 콘솔 → 프로젝트 설정 → 클라우드 메시징 → Apple 앱 구성 → APNs 인증 키에 ①의 `.p8`, Key ID, Team ID를 올림. `.p8`은 비밀 열쇠라 채팅·저장소에 넣지 않음
+④ 맥북 Xcode에서 서명(Signing & Capabilities)에 「Push Notifications」가 보이는지 확인(저장소의 `App.entitlements`가 켬) → 실기기에서 '나' 탭 「휴대폰 알림」 켜기 → 시험 알림 확인. 시뮬레이터는 실제 알림을 받지 못할 수 있음
+- GoogleService-Info.plist가 없으면 앱은 알림 켜기 단추를 숨기고 다른 기능은 그대로 동작
+- 스토어 제출용 빌드는 Xcode 자동 서명이 알림 환경을 운영(production)으로 맞춤. **확인 필요**

@@ -1,14 +1,31 @@
 import UIKit
 import Capacitor
+import UserNotifications
+import FirebaseMessaging
 
 @UIApplicationMain
-class AppDelegate: UIResponder, UIApplicationDelegate {
+class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // 휴대폰 알림: Firebase 설정 파일이 있을 때만 켬(없으면 알림 켜기 단추가 숨음). 앱을 쓰는 중에 온 알림도 화면 위에 보이게 함
+        _ = PsbPushPlugin.configureIfPossible()
+        UNUserNotificationCenter.current().delegate = self
         return true
+    }
+
+    // 애플 알림 주소(APNs)를 받으면 Capacitor 알림으로 넘김 → PsbPushPlugin이 Firebase 토큰으로 바꿈
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        NotificationCenter.default.post(name: .capacitorDidRegisterForRemoteNotifications, object: deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
     }
 
     func applicationWillResignActive(_ application: UIApplication) {

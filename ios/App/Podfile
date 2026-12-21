@@ -17,6 +17,8 @@ end
 target 'App' do
   capacitor_pods
   # Add your Pods here
+  # 휴대폰 알림(아이폰 앱): Firebase 클라우드 메시징. GoogleService-Info.plist가 없으면 앱이 알림을 켜지 않음
+  pod 'FirebaseMessaging', '~> 11.0'
 end
 
 post_install do |installer|

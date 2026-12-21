@@ -163,6 +163,11 @@ button.li:first-child{border-top:0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .ring{--p:0;width:64px;height:64px;border-radius:50%;background:conic-gradient(var(--brand-2) calc(var(--p)*1%),var(--surface-2) 0);display:grid;place-items:center;flex:0 0 auto}
 .ring b{width:50px;height:50px;border-radius:50%;background:var(--surface);display:grid;place-items:center;font-size:.85rem;font-variant-numeric:tabular-nums}
+.progress-ring{display:flex;align-items:center;gap:var(--s4)}
+.progress-ring .ring{width:88px;height:88px}
+.progress-ring .ring b{width:68px;height:68px;font-size:var(--t-md)}
+.course-lecturer{margin:var(--s2) 0 0;font-size:var(--t-sm)}
+.hero .course-lecturer{margin-top:var(--s2)}
 .stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
 .stat b{display:block;font-size:1.45rem;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .stat b.warn{color:var(--bad)}

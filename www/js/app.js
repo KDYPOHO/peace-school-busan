@@ -1071,6 +1071,7 @@ const VIEWS = {
     const hero = `
     <section class="card hero has-coin">${coin()}
       ${l ? `<div class="eyebrow">${l.date === todayStr() ? "오늘" : active ? "출석 가능" : "다음 강의"} · 기본과정 ${l.n}강${l.tag ? " · " + l.tag : ""}</div>${lectureCard(l)}
+      ${S.lecturers?.[l.n]?.name ? `<p class="course-lecturer">강사 <b data-noi18n>${esc(S.lecturers[l.n].name)}</b></p>` : ""}
       <p class="course-mode">${online ? "온라인 참여" : "현장 참여"} · ${done ? "출석 완료" : tl ? "출석 기록 없음" : "출석 예정"}</p>
       <div class="row wrap home-course-actions">${online
         ? `<button class="btn" id="homeOnline" ${done || !active || S.onlineSending ? "disabled" : ""}>${done ? "출석 완료" : active ? "온라인 출석" : l.schedule ? "온라인 출석 대기" : "출석 일정 확인 중"}</button>`
@@ -1082,7 +1083,8 @@ const VIEWS = {
     const progress = `
     <section class="card home-progress${survey ? "" : " solo"}">
       ${cardH("수료까지", passPill)}
-      <div class="progress-line"><div class="bar"><i style="width:${c / LECTURES.length * 100}%"></i></div><b>${c}<span class="small muted"> / ${LECTURES.length}강</span></b></div>
+      ${wide() ? `<div class="progress-ring"><div class="ring" role="img" aria-label="${LECTURES.length}강 중 ${c}강 출석" style="--p:${Math.round(c / LECTURES.length * 100)}"><b>${c}/${LECTURES.length}</b></div><p class="small muted" style="margin:0">${need ? `수료까지 출석 ${need}회 더` : "수료 출석을 채웠어요"}<br>다시보기는 출석이 아니에요</p></div>`
+        : `<div class="progress-line"><div class="bar"><i style="width:${c / LECTURES.length * 100}%"></i></div><b>${c}<span class="small muted"> / ${LECTURES.length}강</span></b></div>`}
       <p class="small muted" style="margin:8px 0 0">${LECTURES.length}강 중 ${PASS_COUNT}강 이상 출석하면 수료예요. 남은 강의 ${rem}회${c < PASS_COUNT && reach && rem === need ? " · 남은 강의를 모두 들어야 해요" : ""}.</p>
     </section>`;
     const surveyCard = `
@@ -1102,9 +1104,15 @@ const VIEWS = {
     const rest = `
     ${S.profile.privacyVersion !== APP.privacyVersion || S.profile.termsVersion !== APP.termsVersion ? `<section class="card">${cardH("처리방침·약관이 바뀌었어요", '<span class="pill p-warn">확인 필요</span>')}<p class="small muted" style="margin:0 0 10px">바뀐 내용을 확인해 주세요. 동의하지 않으면 '나' 탭에서 탈퇴할 수 있어요.</p><div class="row wrap" style="gap:8px"><button class="btn ghost mini" id="vPv">처리방침</button><button class="btn ghost mini" id="vTm">이용약관</button><button class="btn mini" id="vOk">확인했어요</button></div></section>` : ""}
     ${deepCard()}`;
+    // 사회적 대화(승인·인증된 자문위원만): 지금 단계와 할 일을 홈에서 바로 보이게
+    const dlgHome = amMember() ? `
+    <section class="card home-dlg">${cardH("사회적 대화", phasePill())}
+      <p class="small muted" style="margin:0 0 10px">${{ setup: "운영진이 토론 주제를 준비하고 있어요.", voting: `선택 주제 투표가 열렸어요. ${DIALOGUE.pick}개까지 골라 주세요.`, closed: "투표가 끝났어요. 내 테이블을 확인해 주세요.", discussion: `테이블별로 ${DIALOGUE.minutes}분 토론 중이에요. 의견 쪽지도 보낼 수 있어요.`, done: "토론이 끝났어요. 정리 결과와 만족도 조사를 볼 수 있어요." }[S.dlg.phase] || "운영진이 토론 주제를 준비하고 있어요."}</p>
+      <button class="btn${S.dlg.phase === "voting" ? "" : " ghost"} block" type="button" data-go="dlg">${S.dlg.phase === "voting" ? "투표하러 가기" : "대화 탭 열기"}</button>
+    </section>` : "";
     // 좁은·중간 화면은 1.9.0과 같은 순서. 넓은 화면은 3열: 오늘 강의(2칸) | 수료까지, 그 아래 왼쪽 묶음(2칸) | 새 소식(오른쪽 세로 칸)
-    if (!xwide()) return hero + progress + surveyCard + quick + news + rest;
-    return `${hero}${progress}<div class="home-main">${surveyCard}${quick}${rest}</div>${news}`;
+    if (!xwide()) return hero + progress + surveyCard + dlgHome + quick + news + rest;
+    return `${hero}${progress}<div class="home-main">${dlgHome}${surveyCard}${quick}${rest}</div>${news}`;
   },
   sched() {
     const att = myAttended();
@@ -1276,7 +1284,7 @@ const VIEWS = {
       ${cardH("처리할 일", `<span class="pill ${todos.some(t => t[1]) ? "p-warn" : "p-ok"}">${todos.reduce((a, t) => a + t[1], 0)}건</span>`)}
       <div class="list todo">${todos.map(([label, n, go, subKey, hint]) => `<button type="button" class="li" data-todo="${go}" data-todo-sub="${subKey}"><span class="n ${n ? "hot" : "zero"}">${n}</span><div class="body"><div class="k">${label}</div><div class="small muted">${hint}</div></div>${chev()}</button>`).join("")}</div>
     </section>
-    <section class="card">
+    <section class="card dash-week">
       ${cardH("이번 주 운영 요약", '<span class="small muted">최근 7일 · 숫자만</span>')}
       <div class="grid2">
         <div class="stat"><b>${wk.signups}</b><span>새 신청</span></div>

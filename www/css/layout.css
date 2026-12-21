@@ -114,6 +114,7 @@ body.doc h2{scroll-margin-top:24px}
   main[data-view="dash"] > .dash-stats{grid-column:2;grid-row:3}
   main[data-view="dash"] > .dash-org{grid-column:1}
   main[data-view="dash"] > .dash-export{grid-column:2;align-self:start}
+  main[data-view="dash"] > .dash-week{grid-column:2;align-self:start}
   /* 운영진 출석: 회차별 출석(위, 한 줄 전체) / 스캐너 · 확인 코드(왼쪽) | 최근 출석(오른쪽, 두 줄 높이).
      셋째 줄이 남는 높이를 가져가므로 최근 출석이 길어져도 스캐너와 확인 코드는 붙어 있다 */
   main[data-view="scan"]{grid-template-rows:auto auto 1fr}
@@ -215,7 +216,7 @@ body.doc h2{scroll-margin-top:24px}
   /* 운영진 할 일: 3열. 할 일(왼쪽 2칸) | 강의별 출석 · 통계(오른쪽), 소속별 신청(2칸) | 자료 내보내기 */
   main[data-view="dash"][data-roomy]{grid-template-columns:repeat(3,minmax(0,1fr))}
   main[data-view="dash"][data-roomy] > .dash-todo,main[data-view="dash"][data-roomy] > .dash-org{grid-column:1 / 3}
-  main[data-view="dash"][data-roomy] > .dash-chart,main[data-view="dash"][data-roomy] > .dash-stats,main[data-view="dash"][data-roomy] > .dash-export{grid-column:3}
+  main[data-view="dash"][data-roomy] > .dash-chart,main[data-view="dash"][data-roomy] > .dash-stats,main[data-view="dash"][data-roomy] > .dash-export,main[data-view="dash"][data-roomy] > .dash-week{grid-column:3}
   /* 운영진 출석: 3칸. 스캐너 | 최근 출석 | 회차별 출석 · 확인 코드 */
   main[data-view="scan"][data-roomy]{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr}
   main[data-view="scan"][data-roomy] > .scan-card{grid-column:1;grid-row:1 / span 2;align-self:start}

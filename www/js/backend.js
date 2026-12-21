@@ -223,10 +223,10 @@ async function firebaseBackend(settings, emulator) {
         const lectures = {};
         let deepDeadline = null;
         snapshot.forEach(record => {
-          const { start, end, opensAt, closesAt } = record.data();
+          const { start, end, opensAt, closesAt, title, place } = record.data();
           if (record.id === "deep") deepDeadline = toTime(closesAt);
           else if (/^[1-5]$/.test(record.id)) {
-            lectures[record.id] = { start: toTime(start), end: toTime(end), opensAt: toTime(opensAt), closesAt: toTime(closesAt) };
+            lectures[record.id] = { start: toTime(start), end: toTime(end), opensAt: toTime(opensAt), closesAt: toTime(closesAt), title: title || "", place: place || "" };
           }
         });
         cb({ lectures, deepDeadline });
@@ -495,6 +495,18 @@ async function firebaseBackend(settings, emulator) {
     // 2.1.0 운영 안전장치: 작업 기록·오류 기록·전체 자료 백업(관리자 내려받기)
     watchAuditLog(cb) { return onSnapshot(query(collection(db, "auditLog"), F.orderBy("at", "desc"), F.limit(100)), s => cb(rows(s).map(r => ({ ...r, at: toMs(r.at) }))), () => cb([])); },
     watchErrors(cb) { return onSnapshot(query(collection(db, "errorLog"), F.orderBy("at", "desc"), F.limit(50)), s => cb(rows(s).map(r => ({ ...r, at: toMs(r.at) }))), () => cb([])); },
+    // 2.1.0 강의 일정·제목·장소와 강사 소개를 앱에서 고침(새 버전 없이)
+    async saveLectureSchedule(n, { start, end, title = "", place = "" }) {
+      ensureOnline();
+      const T = ms => F.Timestamp.fromMillis(ms);
+      await setDoc(doc(db, "courseSchedule", String(n)), { start: T(start), end: T(end), opensAt: T(start - 30 * 60_000), closesAt: T(end + 60 * 60_000), title, place, at: ts(), by: api.user.uid });
+    },
+    watchLecturers(cb) { return onSnapshot(collection(db, "lecturers"), s => cb(fromPairs(s.docs.map(d => [Number(d.id), { name: d.data().name || "", bio: d.data().bio || "", photo: d.data().photo || "" }]))), () => cb({})); },
+    async saveLecturer(n, { name, bio = "", photo = "" }) {
+      ensureOnline();
+      if (!name) { await deleteDoc(doc(db, "lecturers", String(n))); return; }
+      await setDoc(doc(db, "lecturers", String(n)), { name, bio, photo, consent: true, at: ts(), by: api.user.uid });
+    },
     // 2.1.0 예약 공지(30분마다 도는 발송 프로그램이 게시, 늦으면 운영진 앱이 대신 게시)
     watchScheduled(cb) { return onSnapshot(collection(db, "scheduledNotices"), s => cb(rows(s).map(r => ({ ...r, publishAt: toMs(r.publishAt) })).sort((a, b) => a.publishAt - b.publishAt)), () => cb([])); },
     async addScheduledNotice({ id, title, body, publishAt, kind = "" }) {
@@ -649,14 +661,14 @@ function demoBackend({ seeded = false } = {}) {
     async setDeepStatus(uid, status) { D.deepApps[uid].status = status; save(); },
     watchMyDeepApp(cb) { return sub(() => cb(D.deepApps[api.user?.uid] || null)); },
     watchCourseSchedule(cb) {
-      cb({
+      // 시연·체험: 기본 일정에 운영진이 앱에서 고친 일정(D.schedule)을 덮어씀
+      return sub(() => cb({
         lectures: LECTURES.reduce((windows, lecture) => {
-          windows[lecture.n] = lectureWindow(lecture);
+          windows[lecture.n] = { ...lectureWindow(lecture), ...((D.schedule || {})[lecture.n] || {}) };
           return windows;
         }, {}),
         deepDeadline: Date.parse(DEEP_APPLY_UNTIL + "T00:00:00+09:00") + 86_400_000
-      });
-      return () => {};
+      }));
     },
     watchNotices({ staff, selected }, cb) { return sub(() => cb(D.notices.filter(n => staff || n.audience !== "deep" || selected).sort((a, b) => b.at - a.at))); },
     watchInboxReads(cb) { return sub(() => cb(D.reads?.[api.user?.uid] || [])); },
@@ -771,6 +783,9 @@ function demoBackend({ seeded = false } = {}) {
     async resetDialogue() { const g = dlg(); Object.assign(g, { state: { phase: "setup", program: g.state?.program || "3h", rehearsal: g.state?.rehearsal === true }, votes: {}, tables: [], assign: {}, notes: {}, sums: {}, opinions: {}, surveys: {}, checkins: {}, checkinCode: "" }); save(); },
     watchPurgeLog(cb) { return sub(() => cb([...(D.purgeLog || [])])); },
     watchAuditLog(cb) { return sub(() => cb([...(D.audit || [])].reverse().slice(0, 100))); },
+    async saveLectureSchedule(n, { start, end, title = "", place = "" }) { D.schedule = { ...(D.schedule || {}), [n]: { start, end, opensAt: start - 30 * 60_000, closesAt: end + 60 * 60_000, title, place } }; save(); },
+    watchLecturers(cb) { return sub(() => cb({ ...(D.lecturers || {}) })); },
+    async saveLecturer(n, { name, bio = "", photo = "" }) { D.lecturers = { ...(D.lecturers || {}) }; if (name) D.lecturers[n] = { name, bio, photo }; else delete D.lecturers[n]; save(); },
     watchScheduled(cb) { return sub(() => cb(Object.entries(D.scheduled || {}).map(([id, x]) => ({ id, ...x })).sort((a, b) => a.publishAt - b.publishAt))); },
     async addScheduledNotice({ id, title, body, publishAt, kind = "" }) { D.scheduled = { ...(D.scheduled || {}), [id || `s${Date.now().toString(36)}`]: { title, body, audience: "all", publishAt, kind, by: api.user.uid } }; save(); },
     async deleteScheduled(id) { if (D.scheduled) delete D.scheduled[id]; save(); },

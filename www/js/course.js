@@ -33,8 +33,11 @@ export function scheduledLectures(windows = {}) {
       return { ...lecture, schedule: null };
     }
     const startKst = new Date(start + koreaOffset).toISOString();
+    // 2.1.0 운영진이 앱에서 고친 제목·장소(없으면 config.js 그대로)
+    const title = typeof schedule.title === 'string' && schedule.title.trim() ? schedule.title.trim() : lecture.title;
+    const place = typeof schedule.place === 'string' ? schedule.place.trim() : '';
     return {
-      ...lecture, schedule,
+      ...lecture, schedule, title, place,
       date: startKst.slice(0, 10), start: startKst.slice(11, 16), end: new Date(end + koreaOffset).toISOString().slice(11, 16)
     };
   });

@@ -47,3 +47,22 @@ test("행사 안내 예약 공지: 7일 전·전날 오전 10시, 이미 지난 
   assert.equal(eventNoticeDrafts({ date: "2027-05-15", now: Date.parse("2027-05-10T00:00:00Z") }).length, 1);
   assert.equal(eventNoticeDrafts({ date: "" }).length, 0);
 });
+
+test("강의 일정 입력: 끝이 시작보다 앞이면 다음 날, 12시간 넘으면 거절", async () => {
+  const { parseLectureForm } = await import("../www/js/ops.js");
+  assert.deepEqual(parseLectureForm({ date: "2027-04-10", start: "13:00", end: "17:00" }), { start: Date.parse("2027-04-10T04:00:00Z"), end: Date.parse("2027-04-10T08:00:00Z") });
+  assert.equal(parseLectureForm({ date: "2027-04-10", start: "22:00", end: "01:00" }).end, Date.parse("2027-04-10T16:00:00Z"));
+  assert.equal(parseLectureForm({ date: "2027-04-10", start: "06:00", end: "19:00" }), null);
+  assert.equal(parseLectureForm({ date: "4월 10일", start: "13:00", end: "17:00" }), null);
+});
+
+test("앱에서 고친 제목·장소가 강의 목록에 반영되고, 없으면 기본값", async () => {
+  const { scheduledLectures, lectureWindow } = await import("../www/js/course.js");
+  const { LECTURES } = await import("../www/js/config.js");
+  const w = lectureWindow(LECTURES[1]);
+  const ls = scheduledLectures({ 2: { ...w, title: "바뀐 제목", place: "부산시민공원 다솜관" }, 3: { ...lectureWindow(LECTURES[2]), title: "", place: "" } });
+  assert.equal(ls[1].title, "바뀐 제목");
+  assert.equal(ls[1].place, "부산시민공원 다솜관");
+  assert.equal(ls[2].title, LECTURES[2].title);
+  assert.equal(ls[2].place, "");
+});

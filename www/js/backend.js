@@ -71,6 +71,8 @@ async function firebaseBackend(settings, emulator) {
   const readRef = (uid, key) => doc(db, "users", uid, "inboxReads", key);
   const seatRef = seat => doc(db, "deepSeats", String(seat));
   const summaryRow = (id, d) => ({ id, text: d.text || "", status: d.status || "draft", source: d.source || "manual", model: d.model || "", flags: d.flags || [], at: toMs(d.at), by: d.by || "", checkedBy: d.checkedBy || "", publishedBy: d.publishedBy || "" });
+  // 테이블별 의견 쪽지 모음(테이블 번호 1~12, 보안 규칙 tableNo와 같음)
+  const opinionCols = () => Array.from({ length: 12 }, (_, i) => collection(db, "tableOpinions", String(i + 1), "opinions"));
   const noticeCollection = audience => audience === "deep" ? "deepNotices" : "notices";
 
   const api = {
@@ -132,7 +134,9 @@ async function firebaseBackend(settings, emulator) {
             F.getDocsFromServer(collection(db, 'users', uid, 'inboxReads'))
           ]);
           const refs = snapshots.reduce((refs, snap) => refs.concat(snap.docs.map(item => item.ref)), []);
-          refs.push(doc(db, 'deepAssign', uid), doc(db, 'votes', uid), doc(db, 'tableAssign', uid), doc(db, 'users', uid));
+          // 의견 쪽지는 어느 테이블이든 본인 문서 ID(uid_1~3)로만 있으므로 12개 테이블 모두 지움
+          for (let n = 1; n <= 12; n++) for (const k of [1, 2, 3]) refs.push(doc(db, 'tableOpinions', String(n), 'opinions', `${uid}_${k}`));
+          refs.push(doc(db, 'deepAssign', uid), doc(db, 'votes', uid), doc(db, 'tableAssign', uid), doc(db, 'dlgSurveys', uid), doc(db, 'users', uid));
           for (let offset = 0; offset < refs.length; offset += 400) {
             const batch = F.writeBatch(db);
             for (const ref of refs.slice(offset, offset + 400)) batch.delete(ref);
@@ -387,14 +391,14 @@ async function firebaseBackend(settings, emulator) {
     watchDialogue(cb) {
       return onSnapshot(doc(db, "dialogue", "state"), s => {
         const d = s.exists() ? s.data() : {};
-        cb({ phase: d.phase || "setup", program: d.program || "3h", chosen: d.chosen || [], tally: d.tally || {}, voters: d.voters || 0, startAt: d.startAt ? toMs(d.startAt) : null });
+        cb({ phase: d.phase || "setup", program: d.program || "3h", rehearsal: d.rehearsal === true, chosen: d.chosen || [], tally: d.tally || {}, voters: d.voters || 0, startAt: d.startAt ? toMs(d.startAt) : null });
       }, () => cb(null));
     },
     async setDialogue(state) {
       ensureOnline();
-      const { phase, program = "3h", chosen = [], tally = {}, voters = 0, startAt = null } = state;
+      const { phase, program = "3h", rehearsal = false, chosen = [], tally = {}, voters = 0, startAt = null } = state;
       await setDoc(doc(db, "dialogue", "state"), {
-        phase, program, chosen, tally, voters,
+        phase, program, rehearsal: rehearsal === true, chosen, tally, voters,
         startAt: startAt === "now" ? ts() : startAt ? F.Timestamp.fromMillis(startAt) : null,
         at: ts(), by: api.user.uid
       });
@@ -434,19 +438,34 @@ async function firebaseBackend(settings, emulator) {
     },
     async checkSummary(id) { ensureOnline(); await updateDoc(doc(db, "summaries", String(id)), { status: "checked", checkedBy: api.user.uid, checkedAt: ts() }); },
     async publishSummary(id) { ensureOnline(); await updateDoc(doc(db, "summaries", String(id)), { status: "published", publishedBy: api.user.uid, publishedAt: ts() }); },
-    // 리허설 뒤 초기화(운영진): 표·배정·메모·정리문을 지우고 준비 단계로
+    // 2.1.0 의견 쪽지(테이블별)·사회적 대화 만족도
+    watchOpinions(n, cb) { return onSnapshot(collection(db, "tableOpinions", String(n), "opinions"), s => cb(s.docs.map(d => ({ id: d.id, text: d.data().text || "", at: toMs(d.data().at) })).sort((a, b) => a.at - b.at)), () => cb(null)); },
+    // 본인 쪽지 3장(문서 ID uid_1~3)만 지켜봄: 남은 장 수 계산용
+    watchMyOpinions(n, cb) {
+      const have = {};
+      const subs = [1, 2, 3].map(k => onSnapshot(doc(db, "tableOpinions", String(n), "opinions", `${api.user.uid}_${k}`), s => { have[k] = s.exists() ? { k, text: s.data().text || "" } : null; cb(Object.values(have).filter(Boolean)); }, () => {}));
+      return () => subs.forEach(u => u());
+    },
+    async sendOpinion(n, k, text) { ensureOnline(); await setDoc(doc(db, "tableOpinions", String(n), "opinions", `${api.user.uid}_${k}`), { text, at: ts() }); },
+    watchMyDlgSurvey(cb) { return onSnapshot(doc(db, "dlgSurveys", api.user.uid), s => cb(s.exists()), () => cb(false)); },
+    async submitDlgSurvey(a) { ensureOnline(); await setDoc(doc(db, "dlgSurveys", api.user.uid), { a, at: ts() }); },
+    watchDlgSurveys(cb) { return onSnapshot(collection(db, "dlgSurveys"), s => cb(s.docs.map(d => ({ a: d.data().a || [] }))), () => cb([])); },
+    // 리허설 뒤 초기화(운영진): 표·배정·메모·정리문·의견 쪽지·만족도를 지우고 준비 단계로(리허설 표시는 그대로)
     async resetDialogue() {
       ensureOnline();
-      const snaps = await Promise.all(["votes", "tables", "tableAssign", "tableNotes", "summaries"].map(n => F.getDocsFromServer(collection(db, n))));
+      const names = ["votes", "tables", "tableAssign", "tableNotes", "summaries", "dlgSurveys"];
+      const snaps = await Promise.all([...names.map(n => F.getDocsFromServer(collection(db, n))), ...opinionCols().map(c => F.getDocsFromServer(c))]);
       const refs = snaps.flatMap(s => s.docs.map(d => d.ref));
       for (let i = 0; i < refs.length; i += 400) { const b = F.writeBatch(db); refs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
-      await api.setDialogue({ phase: "setup", program: (await F.getDoc(doc(db, "dialogue", "state"))).data()?.program || "3h" });
+      const cur = (await F.getDoc(doc(db, "dialogue", "state"))).data() || {};
+      await api.setDialogue({ phase: "setup", program: cur.program || "3h", rehearsal: cur.rehearsal === true });
     },
     // F8 보관 기간 경과 파기 (관리자)
     watchPurgeLog(cb) { return onSnapshot(collection(db, "purgeLog"), s => cb(rows(s).map(r => ({ ...r, at: toMs(r.at) })).sort((a, b) => b.at - a.at)), () => cb([])); },
     async purgeAll(until) {
       const get = name => F.getDocsFromServer(collection(db, name));
-      const [users, att, qs, apps, seats, surveys, certs, links, codes, assign, roll, invites, votes, tables, tAssign, notes, sums] = await Promise.all(["users", "attendance", "questions", "deepApps", "deepSeats", "surveys", "certs", "lectureLinks", "onlineCodes", "deepAssign", "rollcall", "judgeInvites", "votes", "tables", "tableAssign", "tableNotes", "summaries"].map(get));
+      const [users, att, qs, apps, seats, surveys, certs, links, codes, assign, roll, invites, votes, tables, tAssign, notes, sums, dlgSurveys] = await Promise.all(["users", "attendance", "questions", "deepApps", "deepSeats", "surveys", "certs", "lectureLinks", "onlineCodes", "deepAssign", "rollcall", "judgeInvites", "votes", "tables", "tableAssign", "tableNotes", "summaries", "dlgSurveys"].map(get));
+      const slips = await Promise.all(opinionCols().map(c => F.getDocsFromServer(c)));
       const staff = new Set((await get("staff")).docs.map(d => d.id));
       const refs = [];
       // 심화 좌석과 지원서는 같은 묶음에서 함께 지움(좌석이 먼저 사라져야 지원서 삭제 허용)
@@ -456,10 +475,10 @@ async function firebaseBackend(settings, emulator) {
         const reads = await F.getDocsFromServer(collection(db, "users", u.id, "inboxReads"));
         refs.push(...reads.docs.map(d => d.ref), u.ref);
       }
-      refs.push(...att.docs.map(d => d.ref), ...qs.docs.map(d => d.ref), ...surveys.docs.map(d => d.ref), ...certs.docs.map(d => d.ref), ...links.docs.map(d => d.ref), ...codes.docs.map(d => d.ref), ...roll.docs.map(d => d.ref), ...invites.docs.map(d => d.ref), ...[votes, tables, tAssign, notes, sums].flatMap(x => x.docs.map(d => d.ref)));
+      refs.push(...att.docs.map(d => d.ref), ...qs.docs.map(d => d.ref), ...surveys.docs.map(d => d.ref), ...certs.docs.map(d => d.ref), ...links.docs.map(d => d.ref), ...codes.docs.map(d => d.ref), ...roll.docs.map(d => d.ref), ...invites.docs.map(d => d.ref), ...[votes, tables, tAssign, notes, sums, dlgSurveys, ...slips].flatMap(x => x.docs.map(d => d.ref)));
       for (let i = 0; i < seatPairs.length; i += 400) { const b = F.writeBatch(db); seatPairs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
       for (let i = 0; i < refs.length; i += 400) { const b = F.writeBatch(db); refs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
-      const counts = { users: users.docs.filter(u => !staff.has(u.id)).length, attendance: att.size, questions: qs.size, deepApps: apps.size, surveys: surveys.size, certs: certs.size, rollcall: roll.size, votes: votes.size, tableNotes: notes.size, summaries: sums.size };
+      const counts = { users: users.docs.filter(u => !staff.has(u.id)).length, attendance: att.size, questions: qs.size, deepApps: apps.size, surveys: surveys.size, certs: certs.size, rollcall: roll.size, votes: votes.size, tableNotes: notes.size, summaries: sums.size, opinions: slips.reduce((s, x) => s + x.size, 0), dlgSurveys: dlgSurveys.size };
       await setDoc(doc(collection(db, "purgeLog")), { at: ts(), by: api.user.uid, counts, until });
       return counts;
     }
@@ -502,7 +521,7 @@ function demoBackend({ seeded = false } = {}) {
     async resetPassword() {},
     async signOut() { D.me = null; api.user = null; save(); authCb && authCb(null); },
     accountDeletionMethod() { return 'demo'; },
-    async deleteAccount() { for (const k of Object.keys(D.attendance)) if (D.attendance[k].uid === D.me.uid) delete D.attendance[k]; D.questions = D.questions.filter(q => q.uid !== D.me.uid); if (D.surveys) for (const k of Object.keys(D.surveys)) if (D.surveys[k].uid === D.me.uid) delete D.surveys[k]; delete D.users[D.me.uid]; delete D.deepApps[D.me.uid]; if (D.assign) delete D.assign[D.me.uid]; if (D.rollcall) for (const k of Object.keys(D.rollcall)) if (D.rollcall[k].uid === D.me.uid) delete D.rollcall[k]; if (D.reads) delete D.reads[D.me.uid]; if (D.dlg) { delete D.dlg.votes[D.me.uid]; delete D.dlg.assign[D.me.uid]; } return api.signOut(); },
+    async deleteAccount() { for (const k of Object.keys(D.attendance)) if (D.attendance[k].uid === D.me.uid) delete D.attendance[k]; D.questions = D.questions.filter(q => q.uid !== D.me.uid); if (D.surveys) for (const k of Object.keys(D.surveys)) if (D.surveys[k].uid === D.me.uid) delete D.surveys[k]; delete D.users[D.me.uid]; delete D.deepApps[D.me.uid]; if (D.assign) delete D.assign[D.me.uid]; if (D.rollcall) for (const k of Object.keys(D.rollcall)) if (D.rollcall[k].uid === D.me.uid) delete D.rollcall[k]; if (D.reads) delete D.reads[D.me.uid]; if (D.dlg) { delete D.dlg.votes[D.me.uid]; delete D.dlg.assign[D.me.uid]; if (D.dlg.surveys) delete D.dlg.surveys[D.me.uid]; for (const t of Object.values(D.dlg.opinions || {})) for (const id of Object.keys(t)) if (id.startsWith(`${D.me.uid}_`)) delete t[id]; } return api.signOut(); },
     async staffRole() { return staffRoleOf(D.staff[api.user.uid]); },
     async isStaff() { return ["admin", "staff"].includes(await api.staffRole()); },
     async getProfile() { return D.users[api.user.uid] || null; },
@@ -619,7 +638,7 @@ function demoBackend({ seeded = false } = {}) {
       D.staff[api.user.uid] = { label: d.label, role: "judge", invite: code }; save();
     },
     // 2.0.0 사회적 대화(시연·체험: 기기 안 저장)
-    watchDialogue(cb) { return sub(() => cb({ phase: "setup", program: "3h", chosen: [], tally: {}, voters: 0, startAt: null, ...(dlg().state || {}) })); },
+    watchDialogue(cb) { return sub(() => cb({ phase: "setup", program: "3h", rehearsal: false, chosen: [], tally: {}, voters: 0, startAt: null, ...(dlg().state || {}) })); },
     async setDialogue(state) { dlg().state = { ...state, startAt: state.startAt === "now" ? Date.now() : state.startAt || null }; save(); },
     watchTopics(cb) { return sub(() => cb(Object.entries(dlg().topics).map(([id, t]) => ({ id, ...t })))); },
     async saveTopic(id, t) { dlg().topics[id || `t${Date.now().toString(36)}`] = { title: t.title, kind: t.kind, order: t.order, note: t.note || "" }; save(); },
@@ -647,14 +666,29 @@ function demoBackend({ seeded = false } = {}) {
       if (x.status !== "checked" || x.checkedBy === api.user.uid) throw Object.assign(new Error("확인한 사람과 공개하는 사람은 달라야 함"), { code: "permission-denied" });
       Object.assign(x, { status: "published", publishedBy: api.user.uid }); save();
     },
-    async resetDialogue() { const g = dlg(); Object.assign(g, { state: { phase: "setup", program: g.state?.program || "3h" }, votes: {}, tables: [], assign: {}, notes: {}, sums: {} }); save(); },
+    watchOpinions(n, cb) { return sub(() => cb(Object.entries((dlg().opinions || {})[n] || {}).map(([id, x]) => ({ id, ...x })).sort((a, b) => a.at - b.at))); },
+    watchMyOpinions(n, cb) { return sub(() => cb(Object.entries((dlg().opinions || {})[n] || {}).filter(([id]) => id.startsWith(`${api.user?.uid}_`)).map(([id, x]) => ({ k: Number(id.split("_").pop()), text: x.text })))); },
+    async sendOpinion(n, k, text) {
+      const g = dlg(), id = `${api.user.uid}_${k}`;
+      g.opinions = g.opinions || {}; g.opinions[n] = g.opinions[n] || {};
+      if (!["discussion", "done"].includes(g.state?.phase) || g.assign[api.user.uid] !== n || g.opinions[n][id] || k < 1 || k > 3) throw Object.assign(new Error("보낼 수 없음"), { code: "permission-denied" });
+      g.opinions[n][id] = { text, at: Date.now() }; save();
+    },
+    watchMyDlgSurvey(cb) { return sub(() => cb(!!(dlg().surveys || {})[api.user?.uid])); },
+    async submitDlgSurvey(a) {
+      const g = dlg(); g.surveys = g.surveys || {};
+      if (g.state?.phase !== "done" || g.surveys[api.user.uid]) throw Object.assign(new Error("응답할 수 없음"), { code: "permission-denied" });
+      g.surveys[api.user.uid] = { a: [...a], at: Date.now() }; save();
+    },
+    watchDlgSurveys(cb) { return sub(() => cb(Object.values(dlg().surveys || {}).map(x => ({ a: x.a })))); },
+    async resetDialogue() { const g = dlg(); Object.assign(g, { state: { phase: "setup", program: g.state?.program || "3h", rehearsal: g.state?.rehearsal === true }, votes: {}, tables: [], assign: {}, notes: {}, sums: {}, opinions: {}, surveys: {} }); save(); },
     watchPurgeLog(cb) { return sub(() => cb([...(D.purgeLog || [])])); },
     async purgeAll(until) {
       const keep = new Set(Object.keys(D.staff));
       const counts = { users: Object.keys(D.users).filter(u => !keep.has(u)).length, attendance: Object.keys(D.attendance).length, questions: D.questions.length, deepApps: Object.keys(D.deepApps).length, surveys: Object.keys(D.surveys || {}).length, certs: Object.keys(D.certs || {}).length, rollcall: Object.keys(D.rollcall || {}).length };
       for (const u of Object.keys(D.users)) if (!keep.has(u)) delete D.users[u];
       Object.assign(D, { attendance: {}, questions: [], deepApps: {}, surveys: {}, certs: {}, links: {}, onlineCodes: {}, reads: {}, assign: {}, rollcall: {}, invites: {} });
-      if (D.dlg) Object.assign(D.dlg, { votes: {}, tables: [], assign: {}, notes: {}, sums: {} });
+      if (D.dlg) Object.assign(D.dlg, { votes: {}, tables: [], assign: {}, notes: {}, sums: {}, opinions: {}, surveys: {} });
       D.purgeLog = [{ at: Date.now(), by: api.user.uid, counts, until }, ...(D.purgeLog || [])]; save();
       return counts;
     }

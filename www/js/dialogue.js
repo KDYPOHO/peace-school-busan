@@ -123,3 +123,81 @@ export function summaryFlags(text = "") {
 
 export const SUMMARY_NOTICE = "자문위원 의견을 정리한 것이며 기관 입장이 아님";
 export const AI_NOTICE = "AI로 정리한 초안을 진행자가 확인함";
+
+// ───────── 2.1.0 행사 마무리: 의견 쪽지·만족도·리허설·결과보고서 ─────────
+// 의견 쪽지: 말하기 어려운 자문위원이 자기 테이블에 짧은 의견을 보냄(1인 3장, 300자, 이름 없이)
+export const OPINION = { max: 3, len: 300 };
+// 사회적 대화 만족도(5점, 토론 종료 뒤 1인 1회). 문항 수를 바꾸면 보안 규칙(dlgSurveys)도 함께 바꿈
+export const DLG_SURVEY = [
+  "토론 주제가 의미 있었다",
+  "내 의견을 충분히 말할 수 있었다",
+  "진행이 공정하고 원활했다",
+  "앱(투표·테이블 안내)이 쓰기 편했다"
+];
+export const REHEARSAL_NOTICE = "리허설이에요. 이 투표·메모·정리 결과는 실제 행사 기록이 아니에요";
+
+// 문항별 평균(소수 첫째 자리). 응답이 없으면 null
+export function surveyAverages(surveys, k = DLG_SURVEY.length) {
+  return Array.from({ length: k }, (_, i) => {
+    const xs = surveys.map(s => s.a?.[i]).filter(v => Number.isInteger(v) && v >= 1 && v <= 5);
+    return xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length * 10) / 10 : null;
+  });
+}
+
+const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩", "⑪", "⑫"];
+const pct = (a, b) => (b ? Math.round(a / b * 100) : 0);
+
+// 사회적 대화 결과보고서 초안(공문서체 개조식). 앱에 쌓인 숫자로 채우고 담당자가 검토 후 확정
+// 공개(published)된 정리문만 본문에 넣음. 초안·확인 단계 정리문은 상태만 적음
+export function dialogueReport({ title = "사회적 대화", date = "", state = {}, topics = [], tables = [], assign = {}, members = 0, summaries = [], opinions = {}, surveys = [], notes = {} }) {
+  const byId = fromPairs(topics.map(t => [t.id, t]));
+  const name = id => byId[id]?.title || "(삭제된 주제)";
+  const sorted = sortTopics(topics), fixed = sorted.filter(t => t.kind === "fixed"), choice = sorted.filter(t => t.kind === "choice");
+  const chosen = new Set(state.chosen || []);
+  const tally = state.tally || {};
+  const seated = Object.keys(assign).length;
+  const sumOf = id => summaries.find(s => s.id === String(id));
+  const STATUS = { draft: "초안", checked: "진행자 확인", published: "공개" };
+  const opCount = n => (opinions[n] || []).length;
+  const opTotal = Object.keys(opinions).reduce((s, n) => s + opCount(n), 0);
+  const avg = surveyAverages(surveys);
+  const lines = [];
+  lines.push(`${title} 결과보고(초안)${state.rehearsal ? " — 리허설 기록(실제 행사 아님)" : ""}`);
+  lines.push(`작성 기준일: ${date} / 앱 집계 자동 작성, 담당자 검토 후 확정`);
+  lines.push("");
+  lines.push("1. 참가 현황");
+  lines.push(` - 참여 자격(승인·인증 자문위원): ${members}명`);
+  lines.push(` - 현장 투표 참여: ${state.voters || 0}명 (참여율 ${pct(state.voters || 0, members)}%)`);
+  lines.push(` - 테이블 배정: ${seated}명, 테이블 ${tables.length}개`);
+  lines.push("");
+  lines.push("2. 토론 주제");
+  lines.push(` - 고정 주제 ${fixed.length}개(투표 없이 토론)`);
+  fixed.forEach((t, i) => lines.push(`   ${CIRCLED[i] || "-"} ${t.title}`));
+  lines.push(` - 선택 주제 ${choice.length}개 중 투표로 ${[...chosen].filter(id => byId[id]?.kind === "choice").length}개 확정`);
+  [...choice].sort((a, b) => (tally[b.id] || 0) - (tally[a.id] || 0)).forEach((t, i) => lines.push(`   ${CIRCLED[i] || "-"} ${t.title}: ${tally[t.id] || 0}표${chosen.has(t.id) ? " (확정)" : ""}`));
+  lines.push("");
+  lines.push("3. 테이블 운영");
+  if (!tables.length) lines.push(" - 배정 기록 없음");
+  tables.forEach(t => {
+    const k = Object.values(assign).filter(n => n === t.n).length, note = notes[t.n]?.text || "", s = sumOf(t.n);
+    lines.push(` - ${t.n}번 테이블 「${name(t.topicId)}」: ${k}명, 서기 메모 ${note.length ? `${note.length.toLocaleString("ko-KR")}자` : "없음"}, 의견 쪽지 ${opCount(t.n)}건, 정리문 ${s ? STATUS[s.status] || s.status : "없음"}`);
+  });
+  lines.push(` - 의견 쪽지 합계: ${opTotal}건`);
+  lines.push("");
+  lines.push("4. 정리 결과(공개본)");
+  const pub = ["all", ...tables.map(t => String(t.n))].map(sumOf).filter(s => s?.status === "published");
+  if (!pub.length) lines.push(" - 공개된 정리문 없음(진행자 확인·운영진 공개 승인 전)");
+  for (const s of pub) {
+    const tb = tables.find(t => String(t.n) === s.id);
+    lines.push(` ○ ${s.id === "all" ? "전체 종합" : `${s.id}번 테이블 「${name(tb?.topicId)}」`}${s.source === "ai" ? ` — ${AI_NOTICE}` : ""}`);
+    for (const l of String(s.text).split("\n")) if (l.trim()) lines.push(`   ${l.trim()}`);
+  }
+  lines.push(` ※ ${SUMMARY_NOTICE}`);
+  lines.push("");
+  lines.push("5. 만족도 조사(5점 척도)");
+  lines.push(` - 응답 ${surveys.length}명 (배정 인원 대비 ${pct(surveys.length, seated)}%)`);
+  DLG_SURVEY.forEach((q, i) => lines.push(` - ${CIRCLED[i]} ${q}: ${avg[i] == null ? "응답 없음" : `${avg[i].toFixed(1)}점`}`));
+  lines.push("");
+  lines.push("※ 정성 평가, 사진, 개선 사항은 담당자가 덧붙여 주세요. 발언자 이름·소속은 적지 않음");
+  return lines.join("\n");
+}

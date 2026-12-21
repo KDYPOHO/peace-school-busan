@@ -81,3 +81,31 @@ test("Android 7(Chrome 69)에서 없는 Object.fromEntries를 화면·시연 코
     assert.ok(!/Object\.fromEntries\(/.test(src), `${f}에 Object.fromEntries`);
   }
 });
+
+test("2.1.0 만족도 평균: 1~5점만 세고 소수 첫째 자리", async () => {
+  const { surveyAverages } = await import("../www/js/dialogue.js");
+  assert.deepEqual(surveyAverages([{ a: [5, 4, 3, 4] }, { a: [4, 4, 4, 5] }, { a: [9, 0] }]), [4.5, 4, 3.5, 4.5]);
+  assert.deepEqual(surveyAverages([]), [null, null, null, null]);
+});
+
+test("2.1.0 결과보고서: 공개된 정리문만 본문에, 리허설 표시, 득표순·확정 표시", async () => {
+  const { dialogueReport, SUMMARY_NOTICE, AI_NOTICE } = await import("../www/js/dialogue.js");
+  const t = dialogueReport({
+    title: "2027 한반도 평화학교 사회적 대화", date: "2027. 5. 1.(토)",
+    state: { rehearsal: true, chosen: ["f1", "c2"], tally: { c1: 1, c2: 4 }, voters: 5 },
+    topics: [{ id: "f1", title: "고정 주제", kind: "fixed", order: 1 }, { id: "c1", title: "선택 가", kind: "choice", order: 1 }, { id: "c2", title: "선택 나", kind: "choice", order: 2 }],
+    tables: [{ n: 1, topicId: "f1" }, { n: 2, topicId: "c2" }], assign: { a: 1, b: 1, c: 2 }, members: 10,
+    summaries: [{ id: "1", text: "○ 공개된 쟁점", status: "published", source: "ai" }, { id: "2", text: "아직 초안", status: "draft", source: "manual" }],
+    opinions: { 1: [{ text: "가" }, { text: "나" }] }, surveys: [{ a: [5, 5, 4, 4] }], notes: { 2: { text: "메모" } }
+  });
+  assert.match(t, /리허설 기록\(실제 행사 아님\)/);
+  assert.match(t, /현장 투표 참여: 5명 \(참여율 50%\)/);
+  assert.ok(t.indexOf("선택 나: 4표 (확정)") < t.indexOf("선택 가: 1표"));
+  assert.match(t, /1번 테이블 「고정 주제」: 2명, 서기 메모 없음, 의견 쪽지 2건, 정리문 공개/);
+  assert.match(t, /2번 테이블 「선택 나」: 1명, 서기 메모 2자, 의견 쪽지 0건, 정리문 초안/);
+  assert.match(t, /○ 공개된 쟁점/);
+  assert.ok(!t.includes("아직 초안"));
+  assert.ok(t.includes(AI_NOTICE) && t.includes(SUMMARY_NOTICE));
+  assert.match(t, /① 토론 주제가 의미 있었다: 5\.0점/);
+  assert.match(t, /응답 1명 \(배정 인원 대비 33%\)/);
+});

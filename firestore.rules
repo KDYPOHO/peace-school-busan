@@ -594,6 +594,27 @@ service cloud.firestore {
       allow delete: if isStaff() || signedIn() && uid == me();
     }
 
+    // 2.1.0 운영진 작업 기록: 운영진이 남기고(앱이 자동으로), 고치거나 지울 수 없음. 이름·글 내용 없이 기능·대상 ID·건수만
+    match /auditLog/{id} {
+      allow read: if isAdmin();
+      allow create: if isStaff()
+        && request.resource.data.keys().hasOnly(['action', 'target', 'at', 'by'])
+        && request.resource.data.action is string && request.resource.data.action.matches('^[a-zA-Z]{3,30}$')
+        && request.resource.data.target is string && request.resource.data.target.size() <= 80
+        && request.resource.data.at == request.time && request.resource.data.by == me();
+    }
+    // 2.1.0 운영 오류 기록: 로그인한 사람의 앱이 오류 내용만(개인정보 지운 뒤) 남김. 운영진만 봄, 관리자만 지움
+    match /errorLog/{id} {
+      allow read: if isStaff();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['msg', 'where', 'ver', 'at', 'by'])
+        && request.resource.data.msg is string && request.resource.data.msg.size() > 0 && request.resource.data.msg.size() <= 300
+        && request.resource.data.where is string && request.resource.data.where.size() <= 40
+        && request.resource.data.ver is string && request.resource.data.ver.size() <= 20
+        && request.resource.data.at == request.time && request.resource.data.by == me();
+      allow delete: if isAdmin();
+    }
+
     // 그 밖의 모든 경로는 차단
     match /{document=**} {
       allow read, write: if false;

@@ -215,6 +215,30 @@ test('2.1.0 사회적 대화 만족도: 토론 종료 뒤 1인 1회, 4문항 1~5
   await assertSucceeds(getDocs(collection(db('operator'), 'dlgSurveys')));
 });
 
+test('2.1.0 작업 기록은 운영진이 쓰고 관리자만 읽으며 고치거나 지울 수 없음, 오류 기록은 로그인한 사람만 남김', async () => {
+  const log = (uid, data = {}) => setDoc(doc(db(uid), 'auditLog', `x_${uid}`), { action: 'decideProfile', target: 'm1', at: serverTimestamp(), by: uid, ...data });
+  await assertSucceeds(log('operator'));
+  await assertFails(log('m1'));
+  await assertFails(log('judge'));
+  await assertFails(setDoc(doc(db('chief'), 'auditLog', 'y'), { action: 'decide profile', target: '', at: serverTimestamp(), by: 'chief' }));
+  await assertFails(setDoc(doc(db('chief'), 'auditLog', 'y'), { action: 'addStaff', target: '', name: '이름', at: serverTimestamp(), by: 'chief' }));
+  await assertFails(setDoc(doc(db('operator'), 'auditLog', 'z'), { action: 'addStaff', target: '', at: serverTimestamp(), by: 'chief' })); // 남의 이름으로
+  await assertSucceeds(getDocs(collection(db('chief'), 'auditLog')));
+  await assertFails(getDocs(collection(db('operator'), 'auditLog')));
+  await assertFails(updateDoc(doc(db('chief'), 'auditLog', 'x_operator'), { target: '바꿈' }));
+  await assertFails(deleteDoc(doc(db('chief'), 'auditLog', 'x_operator')));
+
+  const err = (uid, data = {}) => setDoc(doc(db(uid), 'errorLog', `e_${uid}`), { msg: 'TypeError: x', where: 'dlg', ver: '2.1.0', at: serverTimestamp(), by: uid, ...data });
+  await assertSucceeds(err('m1'));
+  await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'errorLog', 'anon'), { msg: 'x', where: '', ver: '', at: serverTimestamp(), by: '' }));
+  await assertFails(err('m2', { msg: 'x'.repeat(301) }));
+  await assertFails(err('m2', { email: 'a@b.kr' }));
+  await assertFails(getDocs(collection(db('m1'), 'errorLog')));
+  await assertSucceeds(getDocs(collection(db('operator'), 'errorLog')));
+  await assertFails(deleteDoc(doc(db('operator'), 'errorLog', 'e_m1')));
+  await assertSucceeds(deleteDoc(doc(db('chief'), 'errorLog', 'e_m1')));
+});
+
 test('2.1.0 현장 입장 확인: 코드는 운영진만 보고, 자문위원은 맞는 코드로 토론 전에만 1회', async () => {
   const op = db('operator');
   const code = (uid, c) => setDoc(doc(db(uid), 'dlgCheckinCode', 'current'), { code: c, ...stamp(uid) });

@@ -2641,14 +2641,17 @@ Object.assign(VIEWS, {
     const head = `${rehearsalBar()}<section class="card dlg-intro${seated ? " pair" : ""}">${cardH("사회적 대화", phasePill())}<p class="small muted" style="margin:0">고정 주제 ${fixed.length}개와 현장 투표로 고른 선택 주제 ${DIALOGUE.pick}개를 테이블별로 동시에 ${DIALOGUE.minutes}분 토론해요. 한 분은 한 테이블에만 앉아요.</p>${myTableRow() ? "" : timerHtml("dlgTimerP")}</section>`;
     if (!S.topics.length) return head + `<section class="card">${empty("chat", "주제를 준비하고 있어요", "운영진이 주제를 올리면 여기에 보여요.")}</section>${programCard()}`;
     let body = "";
-    if (["setup", "voting", "closed"].includes(st.phase)) body += S.myCheckin
+    // 2.1.0 입장 확인: 자리가 정해진 뒤(마감)에는 안내 | 내 테이블 두 칸 다음 줄에 둔다 (넓은 화면에서 두 칸이 떨어지지 않게)
+    let checkin = "";
+    if (["setup", "voting", "closed"].includes(st.phase)) checkin = S.myCheckin
       ? `<section class="card">${cardH("현장 입장", `<span class="pill p-ok">${ic("check")}입장 확인</span>`)}<p class="small muted" style="margin:0">입장이 확인됐어요. 테이블 배정에 들어가요.</p></section>`
       : `<section class="card">${cardH("현장 입장 확인")}<p class="small muted" style="margin:0 0 8px">행사장에 오시면 대형 화면의 QR을 찍거나 4자리 입장 코드를 넣어 주세요. 입장한 분만 테이블에 배정돼요.</p>
         <div class="row" style="gap:8px"><input id="ciCode" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="입장 코드 4자리" placeholder="0000" value="${esc(S.ciDraft ?? checkinParam)}" style="flex:1;min-width:0;font-size:1.2rem;letter-spacing:.3em;text-align:center;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface)"><button class="btn" id="ciBtn">입장 확인</button></div></section>`;
+    if (!seated) body += checkin;
     if (st.phase === "setup") body += `<section class="card">${cardH("토론 주제(안)")}${topicList([...fixed, ...choice])}<p class="small muted" style="margin:10px 0 0">선택 주제 ${choice.length}개 중 ${DIALOGUE.pick}개는 행사 당일 투표로 정해요.</p></section>`;
     if (st.phase === "voting") {
       const pick = S.dlgPick || [];
-      body = S.myVote ? `<section class="card">${cardH("투표 완료", `<span class="pill p-ok">${ic("check")}1인 1회</span>`)}${topicList(S.myVote.map(topicById).filter(Boolean))}<p class="small muted" style="margin:10px 0 0">결과는 투표가 마감된 뒤에 보여요.</p></section>`
+      body += S.myVote ? `<section class="card">${cardH("투표 완료", `<span class="pill p-ok">${ic("check")}1인 1회</span>`)}${topicList(S.myVote.map(topicById).filter(Boolean))}<p class="small muted" style="margin:10px 0 0">결과는 투표가 마감된 뒤에 보여요.</p></section>`
         : `<section class="card">${cardH(`선택 주제 ${DIALOGUE.pick}개 고르기`, `<span class="pill p-warn">${pick.length} / ${DIALOGUE.pick}</span>`)}
           <div class="list" role="group" aria-label="선택 주제">${choice.map(t => `<label class="li check-li"><input type="checkbox" data-vote="${esc(t.id)}" ${pick.includes(t.id) ? "checked" : ""} ${!pick.includes(t.id) && pick.length >= DIALOGUE.pick ? "disabled" : ""}><div class="body"><div class="k" data-noi18n>${esc(t.title)}</div></div></label>`).join("")}</div>
           <button class="btn block" id="voteBtn" style="margin-top:12px" ${pick.length === DIALOGUE.pick && !S.voteSending ? "" : "disabled"}>${S.voteSending ? "보내는 중…" : `${DIALOGUE.pick}개로 투표하기`}</button>
@@ -2659,10 +2662,12 @@ Object.assign(VIEWS, {
       body += t ? `<section class="card dlg-mine">${cardH(`내 테이블 ${t.n}번`, role ? `<span class="pill p-gold">${role === "facilitator" ? "진행자" : "서기"}</span>` : "")}<p class="k" style="margin:0 0 6px" data-noi18n>${esc(topicTitle(t.topicId))}</p>${timerHtml("dlgTimerT")}
           <ul class="small muted" style="margin:8px 0 0;padding-left:1.1em"><li>토론 ${DIALOGUE.minutes}분 동안 이 테이블에만 있어요(중간 이동 없음).</li><li>서로 존중하고, 발언 기회를 고르게 나눠요.</li><li>메모와 정리에는 발언자 이름·소속을 적지 않아요.</li></ul></section>`
         : `<section class="card dlg-mine">${empty("users", st.phase === "closed" ? "테이블을 배정하고 있어요" : "배정된 테이블이 없어요", "현장 운영진에게 말씀해 주세요.")}</section>`;
+      body += checkin;
       if (role) body += noteCard(t.n, role);
+      // 진행자는 서기 메모 | 정리문 확인이 두 칸으로 붙어 있게, 의견 쪽지는 그 다음 줄에
+      if (role === "facilitator") body += mySummaryCard(t.n);
       if (t && ["discussion", "done"].includes(st.phase)) body += opinionCard(t.n);
       if (role) body += `<section class="card">${cardH("우리 테이블 의견 쪽지", `<span class="small muted">${(S.opinions[t.n] || []).length}건</span>`)}<p class="small muted" style="margin:0 0 8px">이름 없이 온 쪽지예요. 메모·정리문에 참고하고, 비방·개인정보는 옮기지 않아요.</p>${slipList(S.opinions[t.n] || [])}</section>`;
-      if (role === "facilitator") body += mySummaryCard(t.n);
       if (st.phase === "done" && t) body += S.myDlgSurvey
         ? `<section class="card">${cardH("만족도 조사", `<span class="pill p-ok">${ic("check")}응답 완료</span>`)}<p class="small muted" style="margin:0">응답해 주셔서 고마워요.</p></section>`
         : `<section class="card">${cardH("만족도 조사", '<span class="pill p-warn">1분</span>')}<p class="small muted" style="margin:0 0 10px">${DLG_SURVEY.length}문항이에요. 이름 없이 평균으로만 쓰여요.</p><button class="btn block" id="dlgSurveyBtn">응답하기</button></section>`;

@@ -114,7 +114,7 @@ body.doc h2{scroll-margin-top:24px}
   main[data-view="dash"] > .dash-stats{grid-column:2;grid-row:3}
   main[data-view="dash"] > .dash-org{grid-column:1}
   main[data-view="dash"] > .dash-export{grid-column:2;align-self:start}
-  main[data-view="dash"] > .dash-week{grid-column:2;align-self:start}
+  main[data-view="dash"] > .dash-week{grid-column:1 / -1}
   /* 운영진 출석: 회차별 출석(위, 한 줄 전체) / 스캐너 · 확인 코드(왼쪽) | 최근 출석(오른쪽, 두 줄 높이).
      셋째 줄이 남는 높이를 가져가므로 최근 출석이 길어져도 스캐너와 확인 코드는 붙어 있다 */
   main[data-view="scan"]{grid-template-rows:auto auto 1fr}
@@ -216,7 +216,7 @@ body.doc h2{scroll-margin-top:24px}
   /* 운영진 할 일: 3열. 할 일(왼쪽 2칸) | 강의별 출석 · 통계(오른쪽), 소속별 신청(2칸) | 자료 내보내기 */
   main[data-view="dash"][data-roomy]{grid-template-columns:repeat(3,minmax(0,1fr))}
   main[data-view="dash"][data-roomy] > .dash-todo,main[data-view="dash"][data-roomy] > .dash-org{grid-column:1 / 3}
-  main[data-view="dash"][data-roomy] > .dash-chart,main[data-view="dash"][data-roomy] > .dash-stats,main[data-view="dash"][data-roomy] > .dash-export,main[data-view="dash"][data-roomy] > .dash-week{grid-column:3}
+  main[data-view="dash"][data-roomy] > .dash-chart,main[data-view="dash"][data-roomy] > .dash-stats,main[data-view="dash"][data-roomy] > .dash-export{grid-column:3}
   /* 운영진 출석: 3칸. 스캐너 | 최근 출석 | 회차별 출석 · 확인 코드 */
   main[data-view="scan"][data-roomy]{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr}
   main[data-view="scan"][data-roomy] > .scan-card{grid-column:1;grid-row:1 / span 2;align-self:start}
@@ -240,8 +240,8 @@ body.doc h2{scroll-margin-top:24px}
   /* 2분할: 목록은 조금 좁게, 상세는 넓게. 참가자는 표가 넓고 상세 칸이 좁다 */
   main > .split{grid-template-columns:minmax(260px,5fr) minmax(0,7fr)}
   main > .split[data-split="user"]{grid-template-columns:minmax(0,1fr) minmax(300px,34%)}
-  /* 수료증 발급 대장: 표와 미리보기를 반반 */
-  main > .split[data-split="cert"]{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  /* 수료증 발급 대장: 표(조금 넓게) | 미리보기. 중간·넓은 화면은 글자를 키우므로(아래) 1,024px 창에서도 표가 칸 안에 들어가게 */
+  main > .split[data-split="cert"]{grid-template-columns:minmax(0,11fr) minmax(0,9fr)}
 
   /* 로그인: 과정 소개와 입력 양식을 나란히. 짧은 쪽은 세로 가운데에 둔다 */
   .auth > .auth-pair{max-width:1000px;display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);column-gap:var(--s6);align-items:center}
@@ -297,13 +297,16 @@ body.doc h2{scroll-margin-top:24px}
 }
 
 /* 글자 크기: 태블릿·노트북·PC·Mac은 화면과 눈 사이가 멀어 같은 글자가 작게 보임 (2026. 12. 16. 총괄 지적 "맥북에서 잘 안 보임")
-   rem 기준 글자 전체를 화면 단계에 맞춰 키움. 휴대폰(좁은 화면)은 그대로 16px. 큰 글씨 설정은 단계마다 한 단계 더 키움 */
-html[data-size="medium"]{font-size:106.25%;--t-xs:.8125rem}
-html[data-size="expanded"]{font-size:112.5%;--t-xs:.8125rem}
-html[data-size="medium"] body{font-size:17px}
-html[data-size="expanded"] body{font-size:18px}
-html.large[data-size="medium"],html.large[data-size="expanded"]{font-size:125%}
-html.large[data-size="medium"] body,html.large[data-size="expanded"] body{font-size:20px}
+   rem 기준 글자 전체를 화면 단계에 맞춰 키움. 휴대폰(좁은 화면)은 그대로 16px. 큰 글씨 설정은 단계마다 한 단계 더 키움
+   화면에만 적용: 인쇄(수료증)는 위 인쇄 규칙대로 16px 고정 */
+@media screen{
+  html[data-size="medium"]{font-size:106.25%;--t-xs:.8125rem}
+  html[data-size="expanded"]{font-size:112.5%;--t-xs:.8125rem}
+  html[data-size="medium"] body{font-size:17px}
+  html[data-size="expanded"] body{font-size:18px}
+  html.large[data-size="medium"],html.large[data-size="expanded"]{font-size:125%}
+  html.large[data-size="medium"] body,html.large[data-size="expanded"] body{font-size:20px}
+}
 
 /* 기기별 화면 맞춤 점검(2026. 12. 16.) 반영 (2.1.0 main에서 옮김. 화면 폭 경계는 이 파일의 600px·840px만 씀)
    1) '대화' 탭 안내 카드 배치는 위의 .dlg-intro 규칙이 맡음. 리허설 표시 띠는 한 줄 전체로 */

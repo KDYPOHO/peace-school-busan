@@ -20,7 +20,7 @@
 ## 2. 처음 한 번 준비(사용자 몫)
 
 ① **웹 알림 공개 열쇠(공개해도 되는 값)**: Firebase 콘솔 → 프로젝트 설정 → 클라우드 메시징 → 웹 구성 → 웹 푸시 인증서 '키 쌍 생성' → 키 복사 → 공개 저장소 `KDYPOHO/peace-school-busan` → Settings → Secrets and variables → Actions → **Variables** → `PSB_WEB_PUSH_KEY`
-  - 넣은 뒤 다음 웹 배포부터 '나' 탭에 「휴대폰 알림」 켜기가 보임
+  - 넣기만 해서는 단추가 보이지 않음. ③까지 넣은 뒤 ④에서 켬
 
 ② **알림 전용 서비스 계정**: Google Cloud 콘솔 → IAM 및 관리자 → 서비스 계정 → 새로 만들기(이름 예: `push-notify`)
   - 역할: **Cloud Datastore 사용자**, **Firebase Cloud Messaging API 관리자** 두 가지만
@@ -30,7 +30,10 @@
 ③ **비공개 저장소 비밀 값**: `KDYPOHO/peace-school-backup` → Settings → Secrets and variables → Actions → **Secrets** → `FIREBASE_NOTIFY_ACCOUNT`
   - 비밀 값이 없으면 발송은 오류 없이 건너뜀(그동안 예약 공지는 운영진 앱이 대신 올림)
 
-④ **확인**: Actions → 30분 알림 → Run workflow. 처음 실행은 기준 시각만 저장하고 밀린 알림은 보내지 않음
+④ **알림 켜기 단추 보이기**: 공개 저장소 `KDYPOHO/peace-school-busan` → Settings → Secrets and variables → Actions → **Variables** → `PSB_PUSH_READY` 값 `true` → 다음 웹 배포부터 '나' 탭에 「휴대폰 알림」이 보임
+  - 2026. 12. 21. 결정: 발송 열쇠(③)는 나중에 넣음. 그때까지 `PSB_PUSH_READY`를 만들지 않아 단추를 숨김(켜도 알림이 오지 않는 상태 방지)
+
+⑤ **확인**: Actions → 30분 알림 → Run workflow. 처음 실행은 기준 시각만 저장하고 밀린 알림은 보내지 않음
 
 ## 3. 주의
 

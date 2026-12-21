@@ -22,7 +22,8 @@ jobs:
       - run: npm run build:web
         env:
           PSB_BUILD_MODE: production
-          PSB_WEB_PUSH_KEY: ${{ vars.PSB_WEB_PUSH_KEY }}
+          # 알림 켜기 단추는 발송 열쇠(FIREBASE_NOTIFY_ACCOUNT)까지 넣고 PSB_PUSH_READY=true로 바꾼 뒤에만 보임(보낼 곳 없이 켜지지 않게)
+          PSB_WEB_PUSH_KEY: ${{ vars.PSB_PUSH_READY == 'true' && vars.PSB_WEB_PUSH_KEY || '' }}
       - run: mkdir -p _site && cp -R www/. _site/
       # 간담회 시연용: 서버 연결 없이 가상 자료로만 동작하는 사본 (/demo/)
       - run: npm run build:web && mkdir -p _site/demo && cp -R www/. _site/demo/

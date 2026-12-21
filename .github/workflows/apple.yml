@@ -41,7 +41,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build -quiet
       - name: 같은 실행에서 생성한 Android AAB 받기
         if: inputs.android_artifact_from_caller
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: peace-school-unsigned-aab
           path: ${{ runner.temp }}/android

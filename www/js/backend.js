@@ -29,6 +29,8 @@ export function staffRoleOf(record) {
   return Object.prototype.hasOwnProperty.call(STAFF_ROLES, record.role || "admin") ? record.role || "admin" : "";
 }
 export const isNative = typeof window !== "undefined" && window.Capacitor?.isNativePlatform?.() === true;
+// 2.1.0 앱 휴대폰 알림: 앱 안 플러그인(안드로이드 PsbPushPlugin). 없으면 null
+const nativePush = () => (isNative && window.Capacitor?.Plugins?.PsbPush) || null;
 
 // 수강번호 = 계정 ID 앞 6자리 (보안 규칙이 같은 값만 허용해 남의 번호를 쓸 수 없다)
 // 초대 코드: 헷갈리는 글자(0·O·1·I)를 뺀 8자리
@@ -528,6 +530,9 @@ async function firebaseBackend(settings, emulator) {
     watchPushState(cb) { return onSnapshot(doc(db, "pushState", "cursor"), s => cb(s.exists() ? toMs(s.data().since) : 0), () => cb(0)); },
     // 2.1.0 휴대폰 알림(웹): 공개 열쇠가 설정된 웹에서만
     async pushSupport() {
+      // 앱(안드로이드): 앱 안 플러그인이 Firebase 설정(google-services.json)을 찾을 때만
+      const NP = nativePush();
+      if (NP) { try { const s = await NP.status(); return !s.supported ? "none" : s.permission === "denied" ? "denied" : "ok"; } catch (e) { return "none"; } }
       if (isNative || !settings.webPushKey || !M || !("serviceWorker" in navigator) || typeof Notification === "undefined") return "none";
       try { if (!(await M.isSupported())) return "none"; } catch (e) { return "none"; }
       return Notification.permission === "denied" ? "denied" : "ok";
@@ -535,16 +540,24 @@ async function firebaseBackend(settings, emulator) {
     async pushEnabled() { return localStorage.getItem("psb_push_id") || ""; },
     async enablePush() {
       if ((await api.pushSupport()) !== "ok") throw Object.assign(new Error("push unsupported"), { code: "unsupported" });
-      if ((await Notification.requestPermission()) !== "granted") throw Object.assign(new Error("denied"), { code: "denied" });
-      const token = await M.getToken(M.getMessaging(app), { vapidKey: settings.webPushKey, serviceWorkerRegistration: await navigator.serviceWorker.ready });
+      const NP = nativePush();
+      let token, platform = "web";
+      if (NP) {
+        try { token = (await NP.enable()).token; } catch (e) { throw Object.assign(new Error("native push"), { code: /denied/.test(String(e?.code || e?.message)) ? "denied" : "unsupported" }); }
+        platform = window.Capacitor.getPlatform() === "ios" ? "ios" : "android";
+      } else {
+        if ((await Notification.requestPermission()) !== "granted") throw Object.assign(new Error("denied"), { code: "denied" });
+        token = await M.getToken(M.getMessaging(app), { vapidKey: settings.webPushKey, serviceWorkerRegistration: await navigator.serviceWorker.ready });
+      }
       const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(token)))].map(b => b.toString(16).padStart(2, "0")).join("");
-      await setDoc(doc(db, "pushDevices", hash), { uid: api.user.uid, token, platform: "web", at: ts() });
+      await setDoc(doc(db, "pushDevices", hash), { uid: api.user.uid, token, platform, at: ts() });
       localStorage.setItem("psb_push_id", hash);
       return hash;
     },
     async disablePush() {
       const id = localStorage.getItem("psb_push_id");
-      try { await M.deleteToken(M.getMessaging(app)); } catch (e) {}
+      const NP = nativePush();
+      try { if (NP) await NP.disable(); else await M.deleteToken(M.getMessaging(app)); } catch (e) {}
       if (id) await deleteDoc(doc(db, "pushDevices", id)).catch(() => {});
       localStorage.removeItem("psb_push_id");
     },

@@ -53,3 +53,14 @@ test("실행 한 번: 처음에는 기준 시각만, 다음에는 예약 공지 
   assert.ok(!store["scheduledNotices/s1"] && !store["pushDevices/b"] && store["pushDevices/a"]);
   assert.equal(store["pushState/cursor"].since.timestampValue, new Date(NOW).toISOString());
 });
+
+test("앱 기기(안드로이드·iOS)에는 기기가 직접 그리는 알림을, 웹에는 데이터만 보냄", () => {
+  const users = [{ id: "u1", approvalStatus: "approved" }];
+  const devices = [{ id: "a".repeat(40), uid: "u1", token: "web-t", platform: "web" }, { id: "b".repeat(40), uid: "u1", token: "and-t", platform: "android" }, { id: "c".repeat(40), uid: "u1", token: "old-t" }];
+  const msgs = planMessages({ notices: [{ id: "n1", title: "공지", body: "내용", audience: "all", at: 2000 }], users, devices, since: 1000, now: 3000 });
+  const by = Object.fromEntries(msgs.map(m => [m.token, fcmBody(m).message]));
+  assert.ok(by["web-t"].webpush && !by["web-t"].notification);
+  assert.ok(by["and-t"].notification && !by["and-t"].webpush);
+  assert.ok(by["old-t"].webpush, "플랫폼 표시 없는 예전 기기는 웹으로 봄");
+  assert.equal(by["and-t"].notification.title.includes("공지"), true);
+});

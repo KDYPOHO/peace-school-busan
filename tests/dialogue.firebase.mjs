@@ -260,3 +260,30 @@ test('2.1.0 현장 입장 확인: 코드는 운영진만 보고, 자문위원은
   await setPhase('discussion');
   await assertFails(ci('m2', '1234'));                           // 토론 시작 뒤
 });
+
+test('2.1.0 예약 공지는 운영진만, 알림 기기는 본인만(운영진도 못 봄)', async () => {
+  const at = new Date(Date.now() + 86_400_000);
+  const sched = (uid, data = {}) => setDoc(doc(db(uid), 'scheduledNotices', 'ev7'), { title: '[사회적 대화] 7일 전 안내', body: '본문', audience: 'all', publishAt: at, kind: 'event7', ...stamp(uid), ...data });
+  await assertSucceeds(sched('operator'));
+  await assertFails(sched('m1'));
+  await assertFails(sched('operator', { audience: 'deep' }));
+  await assertFails(sched('operator', { kind: 'spam' }));
+  await assertFails(sched('operator', { title: 'x'.repeat(61) }));
+  await assertFails(getDocs(collection(db('m1'), 'scheduledNotices')));
+  await assertSucceeds(getDocs(collection(db('operator'), 'scheduledNotices')));
+
+  const id = 'a'.repeat(40), id2 = 'b'.repeat(40);
+  const dev = (uid, docId = id, data = {}) => setDoc(doc(db(uid), 'pushDevices', docId), { uid, token: 'fcm-token', platform: 'web', at: serverTimestamp(), ...data });
+  await assertSucceeds(dev('m1'));
+  await assertFails(dev('m2'));                                  // 남의 기기 덮어쓰기
+  await assertFails(dev('m2', id2, { uid: 'm1' }));              // 남의 이름으로
+  await assertFails(dev('m2', 'short'));
+  await assertFails(dev('m2', id2, { platform: 'tv' }));
+  await assertSucceeds(getDocs(query(collection(db('m1'), 'pushDevices'), where('uid', '==', 'm1'))));
+  await assertFails(getDocs(collection(db('operator'), 'pushDevices')));
+  await assertFails(getDoc(doc(db('operator'), 'pushDevices', id)));
+  await assertSucceeds(getDocs(collection(db('chief'), 'pushDevices')));   // 관리자: 보관 기간 파기용
+  await assertFails(deleteDoc(doc(db('m2'), 'pushDevices', id)));
+  await assertSucceeds(deleteDoc(doc(db('m1'), 'pushDevices', id)));
+  await assertFails(setDoc(doc(db('chief'), 'pushState', 'cursor'), { since: new Date() }));
+});

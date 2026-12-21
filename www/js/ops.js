@@ -47,7 +47,8 @@ export const AUDIT_LABEL = {
   addStaff: "운영진 추가", setStaffRole: "운영진 역할 변경", removeStaff: "운영진 해제", issueCerts: "수료증 발급 등록",
   setDeepAssign: "심화 배정", createJudgeInvite: "심사위원 초대", deleteJudgeInvite: "초대 코드 삭제",
   setDialogue: "사회적 대화 단계", saveTables: "테이블 배정", publishSummary: "정리문 공개",
-  resetDialogue: "사회적 대화 초기화", setCheckinCode: "입장 확인 코드", purgeAll: "보관 기간 경과 파기", exportAll: "전체 자료 백업 내려받기"
+  resetDialogue: "사회적 대화 초기화", setCheckinCode: "입장 확인 코드", purgeAll: "보관 기간 경과 파기", exportAll: "전체 자료 백업 내려받기",
+  addScheduledNotice: "공지 예약", deleteScheduled: "예약 공지 삭제", publishScheduled: "예약 공지 바로 게시"
 };
 // 기록 대상: 계정 ID·문서 ID·건수·단계만(이름·글 내용은 남기지 않음)
 export function auditTarget(method, args = []) {
@@ -59,4 +60,17 @@ export function auditTarget(method, args = []) {
   if (Array.isArray(a)) return `${a.length}건`;
   if (typeof a === "string" || typeof a === "number") return String(a).slice(0, 80);
   return "";
+}
+
+// 2.1.0 행사 안내 자동 알림: 행사 7일 전·전날 10:00 예약 공지 초안(운영진이 문구 확인 뒤 저장 = 1회 승인)
+export function eventNoticeDrafts({ date, time = "13:00", place = "", title = "사회적 대화", now = Date.now() }) {
+  const at = Date.parse(`${date}T${time}:00+09:00`);
+  if (!at) return [];
+  const day = t => { const d = new Date(t + 9 * 3600_000); return `${d.getUTCFullYear()}. ${d.getUTCMonth() + 1}. ${d.getUTCDate()}.(${"일월화수목금토"[d.getUTCDay()]})`; };
+  const ten = days => Date.parse(`${new Date(at + 9 * 3600_000 - days * 86_400_000).toISOString().slice(0, 10)}T10:00:00+09:00`);
+  const where = place ? `\n장소: ${place}` : "";
+  return [
+    { id: "event7", kind: "event7", publishAt: ten(7), title: `[${title}] 일주일 뒤 열려요`, body: `${title}가 ${day(at)} ${time}에 열려요.${where}\n앱의 '대화' 탭에서 토론 주제를 미리 살펴봐 주세요. 당일에는 입장 확인 뒤 투표와 테이블 토론을 해요.` },
+    { id: "event1", kind: "event1", publishAt: ten(1), title: `[${title}] 내일 열려요`, body: `내일 ${day(at)} ${time}에 ${title}가 열려요.${where}\n도착하면 대형 화면의 QR이나 입장 코드로 입장을 확인해 주세요. 휴대폰을 충전해 오시면 좋아요.` }
+  ].filter(d => d.publishAt > now);
 }

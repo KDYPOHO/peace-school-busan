@@ -14,7 +14,7 @@ const memberLabel = u => !u || !u.memberType ? "-" : u.memberType !== "자문위
 const isPendingMember = u => u.memberType === "자문위원" && u.memberVerified !== "verified" && u.memberVerified !== "rejected";
 const memberFields = (d, px) => d.memberType !== "자문위원" ? "" : `<div class="row" style="gap:8px"><label class="f" style="flex:1">자문위원 기수<select id="${px}Term">${TERMS.map(t => `<option ${d.memberTerm === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label class="f" style="flex:1.4">위촉 번호 (선택)<input id="${px}MemNo" maxlength="20" value="${esc(d.memberNo || "")}" placeholder="위촉장 번호"></label></div><p class="small muted" style="margin:-4px 0 4px">자문위원은 운영진이 명단과 대조해 인증한 뒤 '인증됨'으로 표시돼요. 그전까지는 '인증 대기'예요.</p>`;
 import { initCompat } from "./compat.js";
-import { overdueQuestions, weeklySummary, purgeNotice, AUDIT_LABEL, ERROR_LIMIT, QUESTION_OVERDUE_H } from "./ops.js";
+import { overdueQuestions, weeklySummary, purgeNotice, AUDIT_LABEL, ERROR_LIMIT, QUESTION_OVERDUE_H, eventNoticeDrafts } from "./ops.js";
 import { fromPairs, DIALOGUE, PHASE_LABEL, PROGRAMS, programMinutes, programSchedule, isDialogueMember, sortTopics, tallyVotes, pickTopics, planTables, remainingMs, fmtRemain, summaryFlags, SUMMARY_NOTICE, AI_NOTICE, OPINION, DLG_SURVEY, REHEARSAL_NOTICE, surveyAverages, dialogueReport, tableForecast, checkinCodeOk } from "./dialogue.js";
 import { initI18n, langChips, toHelperQuery, currentLang } from "./i18n.js";
 import { privacyHtml, termsHtml, permissionsHtml, consentTable, CONSENT_REQUIRED, CONSENT_OPTIONAL, CONSENT_PHOTO } from "./legal.js";
@@ -845,6 +845,7 @@ const VIEWS = {
     <section class="card">
       <h2>설정</h2>
       <div class="list settings">
+        ${S.pushSupport && S.pushSupport !== "none" ? `<div class="li"><div class="body"><div class="k">휴대폰 알림</div><div class="small muted">${S.pushSupport === "denied" ? "브라우저 설정에서 이 사이트 알림이 막혀 있어요" : "새 공지·문의 답변·가입 결과를 알려 드려요(최대 30분쯤 늦을 수 있어요)"}</div></div><label class="toggle" aria-label="휴대폰 알림"><input type="checkbox" id="pushT" ${S.pushOn ? "checked" : ""} ${S.pushSupport === "denied" ? "disabled" : ""}><span></span></label></div>` : ""}
         ${remindersAvailable() ? `<div class="li"><div class="body"><div class="k">강의 알림</div><div class="small muted">강의 전날 저녁 7시와 시작 1시간 전</div></div><label class="toggle" aria-label="강의 알림"><input type="checkbox" id="remT" ${LS.get("remind", false) ? "checked" : ""}><span></span></label></div>` : ""}
         <div class="li"><div class="body"><div class="k">큰 글씨</div><div class="small muted">글자를 키워 읽기 편하게</div></div><label class="toggle" aria-label="큰 글씨"><input type="checkbox" id="lgT" ${LS.get("large", false) ? "checked" : ""}><span></span></label></div>
         <div class="li"><div class="body"><div class="k">화면 테마</div></div><div class="chips">${[["system", "자동"], ["light", "밝게"], ["dark", "어둡게"]].map(([k, l]) => `<button class="chip" data-theme-set="${k}" aria-pressed="${LS.get("theme", "system") === k}">${l}</button>`).join("")}</div></div>
@@ -1079,9 +1080,11 @@ const VIEWS = {
         <label class="f">제목<input id="nTitle" maxlength="60" required value="${esc(S.notiDraft?.title || "")}"></label>
         <label class="f">내용<textarea id="nBody" rows="4" maxlength="1000" required>${esc(S.notiDraft?.body || "")}</textarea></label>
         <div class="chips">${[["강의 전날 안내", `[내일 ${(nextLecture() || LECTURES[0]).n}강] ${(nextLecture() || LECTURES[0]).title}\n${fmtDate((nextLecture() || LECTURES[0]).date)} ${(nextLecture() || LECTURES[0]).start} 시작 · ${VENUE}\n앱의 QR 수강증을 준비해 주세요.`], ["다시보기 안내", "[다시보기] 지난 강의 영상과 요약 자료가 올라왔어요. 다시보기는 출석으로 인정되지 않으니 남은 강의를 꼭 챙겨 주세요."], ["수료 독려", "[수료 안내] 남은 강의를 모두 들으면 수료할 수 있어요. 현장이 어렵다면 온라인 출석도 인정돼요."]].map(([k, v]) => `<button type="button" class="chip" data-tpl="${esc(v)}">${k}</button>`).join("")}</div>
+        <div class="row wrap" style="gap:8px"><label class="f mini">게시<select id="nWhen"><option value="now">지금</option><option value="later">예약</option></select></label><label class="f mini" id="nAtWrap" hidden>게시 시각<input id="nAt" type="datetime-local"></label></div>
         <p class="small" id="nWarn" role="status" hidden></p>
         <button class="btn" type="submit">공지 올리기</button>
       </form>
+      ${S.scheduled.length ? `<h3 style="margin:14px 0 6px;font-size:.9rem">예약된 공지 ${S.scheduled.length}건</h3><div class="list small">${S.scheduled.map(x => `<div class="li"><div class="body"><div class="k" data-noi18n>${esc(x.title)}</div><div class="muted">${fmtTime(x.publishAt)} 게시 예정 · 전체</div></div><button class="btn ghost mini" data-sched-now="${esc(x.id)}">지금 게시</button><button class="btn ghost mini" data-sched-del="${esc(x.id)}">취소</button></div>`).join("")}</div><p class="small muted" style="margin:6px 0 0">30분마다 도는 발송 프로그램이 예약 시각 뒤에 올려요${S.pushRun ? ` (마지막 확인 ${fmtTime(S.pushRun)})` : ""}. 40분 넘게 늦으면 운영진 앱이 대신 올려요.</p>` : ""}
       <p class="small muted" style="margin:10px 0 0">공지는 참가자 앱 첫 화면과 공지함에 바로 보여요. 앱을 설치한 참가자는 강의 전날 저녁과 시작 1시간 전에 휴대폰 알림도 받아요(기기 자체 알림).</p>
     </section>
     <section class="card">
@@ -1711,6 +1714,14 @@ const BIND = {
     $("#editBtn").onclick = editProfileSheet;
     const pb = $("#printBtn"); pb && (pb.onclick = () => printCert(S.profile));
     $("#lgT").onchange = e => { LS.set("large", e.target.checked); applyPrefs(); };
+    const pt = $("#pushT");
+    if (pt) pt.onchange = async () => {
+      try {
+        if (pt.checked) { await B.enablePush(); S.pushOn = true; toast("휴대폰 알림을 켰어요"); }
+        else { await B.disablePush(); S.pushOn = false; toast("휴대폰 알림을 껐어요"); }
+      } catch (e) { pt.checked = false; S.pushOn = false; toast(e.code === "denied" ? "알림을 허용하지 않아 켜지 못했어요" : "이 브라우저에서는 알림을 켤 수 없어요"); }
+      S.pushSupport = await B.pushSupport(); render();
+    };
     const rem = $("#remT");
     if (rem) rem.onchange = async e => {
       if (e.target.checked) {
@@ -1895,10 +1906,21 @@ const BIND = {
     const warnDraft = () => { const w = $("#nWarn"); if (!w) return; const tentative = /\(안\)|미정|확인 필요/.test($("#nBody").value + $("#nTitle").value); w.hidden = !tentative; w.innerHTML = tentative ? '<span class="pill p-warn">확인 필요</span> 장소·일정에 "(안)"이나 미정 표시가 있어요. 확정된 내용인지 확인한 뒤 올려 주세요.' : ""; };
     $$("[data-tpl]").forEach(b => (b.onclick = () => { const v = b.dataset.tpl; $("#nTitle").value = v.split("\n")[0].slice(0, 60); $("#nBody").value = v; warnDraft(); }));
     $("#nBody").addEventListener("input", warnDraft);
+    $("#nWhen").onchange = e => { $("#nAtWrap").hidden = e.target.value !== "later"; };
+    $$("[data-sched-del]").forEach(b => (b.onclick = async () => { if (!(await confirmSheet("예약을 취소할까요?", "이 공지는 올라가지 않아요.", "예약 취소", true))) return; try { await B.deleteScheduled(b.dataset.schedDel); toast("예약을 취소했어요"); } catch (e) { toast("취소하지 못했어요"); } }));
+    $$("[data-sched-now]").forEach(b => (b.onclick = async () => { if (!(await confirmSheet("지금 바로 올릴까요?", "모든 참가자 공지함에 바로 보여요.", "지금 게시"))) return; try { await B.publishScheduled(b.dataset.schedNow); toast("공지를 올렸어요"); } catch (e) { toast("올리지 못했어요"); } }));
     $("#notiForm").onsubmit = async e => {
       e.preventDefault();
       const title = $("#nTitle").value.trim(), body = $("#nBody").value.trim();
       if (!title || !body) return toast("제목과 내용을 적어 주세요");
+      if ($("#nWhen").value === "later") {
+        const at = Date.parse(`${$("#nAt").value}:00+09:00`);
+        if (!at || at <= Date.now()) return toast("게시 시각을 지금보다 뒤로 정해 주세요");
+        if ($("#nAud").value !== "all") return toast("예약 게시는 전체 참가자 공지만 할 수 있어요");
+        try { await B.addScheduledNotice({ title, body, publishAt: at }); S.notiDraft = null; $("#nTitle").value = ""; $("#nBody").value = ""; toast(`${fmtTime(at)}에 올리도록 예약했어요`); }
+        catch (e2) { toast("예약하지 못했어요"); }
+        return;
+      }
       try { await B.addNotice({ title, body, audience: $("#nAud").value }); S.notiDraft = null; $("#nTitle").value = ""; $("#nBody").value = ""; toast("공지를 올렸어요"); }
       catch (e2) { toast("올리지 못했어요"); }
     };
@@ -2099,6 +2121,10 @@ Object.assign(VIEWS, {
       ${S.checkinCode ? `<p style="margin:0 0 8px">입장 코드 <b class="num" style="font-size:1.6rem;letter-spacing:.2em">${esc(S.checkinCode)}</b></p>` : ""}
       <p class="small" style="margin:0 0 10px">예상 테이블 <b>${tableForecast(S.checkins.length || members.length, (st.chosen || []).length || 6)}개</b> (${S.checkins.length ? "입장" : "자격"} 인원 기준, 주제당 1개·10명 넘으면 나눔)</p>
       <div class="row wrap" style="gap:8px"><button class="btn ghost" id="ciMake">${S.checkinCode ? "새 코드로 바꾸기" : "입장 코드 만들기"}</button>${S.checkinCode ? '<button class="btn ghost" id="ciStop">입장 확인 닫기</button>' : ""}</div></section>` : ""}
+    ${st.phase === "setup" ? `<section class="card">${cardH("행사 안내 자동 알림", S.scheduled.some(x => x.kind) ? `<span class="pill p-ok">${S.scheduled.filter(x => x.kind).length}건 예약</span>` : "")}
+      <p class="small muted" style="margin:0 0 10px">행사 날짜를 넣으면 7일 전과 전날 오전 10시에 올라갈 안내 공지(휴대폰 알림 함께)를 만들어요. 문구를 확인하고 저장하면 예약돼요.</p>
+      <div class="row wrap" style="gap:8px"><label class="f mini">행사 날짜<input id="evDate" type="date"></label><label class="f mini">시작<input id="evTime" type="time" value="13:00"></label><label class="f mini" style="flex:1;min-width:140px">장소(선택)<input id="evPlace" maxlength="60"></label></div>
+      <button class="btn ghost block" id="evMake" style="margin-top:8px">안내 공지 만들기</button></section>` : ""}
     <section class="card">${cardH("토론 주제", `<span class="pill ${fixed.length === 3 && choice.length === 5 ? "p-ok" : "p-warn"}">고정 ${fixed.length} · 선택 ${choice.length}</span>`)}
       <p class="small muted" style="margin:0 0 8px">기준(안): 고정 3개 + 선택 5개. 특정 정책 찬반을 묻는 문장은 피하고 사무처 사전 검토를 거쳐요.</p>
       <div class="list">${sorted.map(t => `<div class="li"><div class="dot">${t.kind === "fixed" ? "고정" : "선택"}</div><div class="body"><div class="k" data-noi18n>${esc(t.title)}</div><div class="small muted">순서 ${t.order}${st.phase !== "setup" && t.kind === "choice" ? ` · ${(st.tally?.[t.id] ?? S.liveTally?.[t.id] ?? 0)}표` : ""}</div></div><button class="btn ghost mini" data-topic-edit="${esc(t.id)}">고치기</button></div>`).join("")}</div>
@@ -2322,6 +2348,19 @@ Object.assign(BIND, {
     $("#dlgProgram").onchange = e => setPhase({ program: e.target.value });
     $("#dlgScreen").onclick = bigScreen;
     $("#dlgReportBtn").onclick = dlgReportSheet;
+    if ($("#evMake")) $("#evMake").onclick = () => {
+      const drafts = eventNoticeDrafts({ date: $("#evDate").value, time: $("#evTime").value || "13:00", place: $("#evPlace").value.trim() });
+      if (!drafts.length) return toast("앞으로 7일보다 뒤의 행사 날짜를 넣어 주세요");
+      sheet(`<h2 style="margin:0 0 8px;font-size:1.05rem">행사 안내 공지 ${drafts.length}건</h2><p class="small muted" style="margin:0 0 10px">문구를 고친 뒤 저장하면 예약돼요. 특정 정책 찬반 표현은 넣지 않아요.</p>
+        ${drafts.map((d, i) => `<fieldset class="sv"><legend>${fmtTime(d.publishAt)} 게시</legend><label class="f">제목<input data-ev-t="${i}" maxlength="60" value="${esc(d.title)}"></label><label class="f">내용<textarea data-ev-b="${i}" rows="4" maxlength="1000">${esc(d.body)}</textarea></label></fieldset>`).join("")}
+        <button class="btn block" id="evSave">확인하고 예약</button>`);
+      $("#evSave").onclick = async () => {
+        try {
+          for (const [i, d] of drafts.entries()) await B.addScheduledNotice({ id: d.id, kind: d.kind, publishAt: d.publishAt, title: $(`[data-ev-t="${i}"]`).value.trim() || d.title, body: $(`[data-ev-b="${i}"]`).value.trim() || d.body });
+          closeSheet(); toast(`안내 공지 ${drafts.length}건을 예약했어요`);
+        } catch (e) { toast("예약하지 못했어요"); }
+      };
+    };
     if ($("#ciMake")) $("#ciMake").onclick = async () => {
       const buf = new Uint32Array(1); crypto.getRandomValues(buf); const code = String(1000 + buf[0] % 9000);
       try { await B.setCheckinCode(code); toast(`입장 코드 ${code}를 만들었어요. 대형 화면에 띄워 주세요`); } catch (e) { toast("만들지 못했어요"); }
@@ -2419,7 +2458,7 @@ function startDialogue(staffSide) {
   }
   push(() => { tableSubs.forEach(u => u?.()); tableSubs = []; tableSubKey = ""; S._dlgCommon = S._dlgStaff = S._dlgMember = false; });
 }
-const DLG_BLANK = () => ({ checkins: [], checkinCode: "", myCheckin: false, ciDraft: null, opinions: {}, myOpinions: [], opDraft: "", opSending: false, dlgSurveys: [], myDlgSurvey: false, dlg: { phase: "setup", program: "3h", rehearsal: false, chosen: [], tally: {}, voters: 0, startAt: null }, topics: [], tables: [], votes: [], liveTally: {}, tableAssign: {}, summaries: [], published: [], notes: {}, noteDraft: {}, myVote: null, myTable: null, mySummary: null, sumDraft: null, dlgPick: [], dlgPlan: null, dlgEdit: null, dlgDirty: false });
+const DLG_BLANK = () => ({ scheduled: [], pushRun: 0, checkins: [], checkinCode: "", myCheckin: false, ciDraft: null, opinions: {}, myOpinions: [], opDraft: "", opSending: false, dlgSurveys: [], myDlgSurvey: false, dlg: { phase: "setup", program: "3h", rehearsal: false, chosen: [], tally: {}, voters: 0, startAt: null }, topics: [], tables: [], votes: [], liveTally: {}, tableAssign: {}, summaries: [], published: [], notes: {}, noteDraft: {}, myVote: null, myTable: null, mySummary: null, sumDraft: null, dlgPick: [], dlgPlan: null, dlgEdit: null, dlgDirty: false });
 Object.assign(S, DLG_BLANK());
 
 /* ───────── 데이터 구독 ───────── */
@@ -2505,6 +2544,12 @@ function startStaffData() {
   staffUnsubs.push(B.watchCerts(r => { S.certs = r; refresh(); }));
   staffUnsubs.push(B.watchPurgeLog(r => { S.purgeLog = r; refresh(); }));
   staffUnsubs.push(B.watchErrors(r => { S.errors = r; refresh(); }));
+  staffUnsubs.push(B.watchPushState(r => { S.pushRun = r; }));
+  staffUnsubs.push(B.watchScheduled(r => {
+    S.scheduled = r; refresh();
+    // 발송 프로그램이 40분 넘게 늦으면(열쇠를 아직 안 넣었거나 멈춤) 운영진 앱이 대신 올림. 같은 문서 ID라 두 번 올라가지 않음
+    for (const x of r) if (x.publishAt && x.publishAt + 40 * 60_000 < Date.now()) B.publishScheduled(x.id).catch(() => {});
+  }));
   if (isAdmin()) staffUnsubs.push(B.watchAuditLog(r => { S.audit = r; refresh(); }));
   staffUnsubs.push(B.watchDeepAssign(r => { S.assign = r; refresh(); }));
   staffUnsubs.push(B.watchRollcall(r => { S.rollcall = r; refresh(); }));
@@ -2522,6 +2567,8 @@ function publishOnsite() {
 }
 let prevAttCount = null;
 async function onSignedIn(u) {
+  B.pushSupport?.().then(v => { S.pushSupport = v; }).catch(() => {});
+  B.pushEnabled?.().then(v => { S.pushOn = !!v; }).catch(() => {});
   if (!u || (S.user && S.user.uid !== u.uid)) return;
   stopAll();
   S.user = u;

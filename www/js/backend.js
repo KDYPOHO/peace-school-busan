@@ -43,7 +43,7 @@ function makeNo(uid) {
 
 /* ───────────────────────── Firebase ───────────────────────── */
 async function firebaseBackend(settings, emulator) {
-  const { initializeApp, Auth: A, Firestore: F } = await import("../vendor/firebase.js");
+  const { initializeApp, Auth: A, Firestore: F, Messaging: M } = await import("../vendor/firebase.js");
   const app = initializeApp(settings.firebase);
   const auth = isNative ? A.initializeAuth(app, { persistence: [A.indexedDBLocalPersistence, A.inMemoryPersistence] }) : A.getAuth(app);
   if (emulator) A.connectAuthEmulator(auth, `http://${emulator}:9182`, { disableWarnings: true });
@@ -132,7 +132,7 @@ async function firebaseBackend(settings, emulator) {
             tx.delete(application);
           });
           const snapshots = await Promise.all([
-            ...['attendance', 'questions', 'surveys', 'rollcall'].map(name =>
+            ...['attendance', 'questions', 'surveys', 'rollcall', 'pushDevices'].map(name =>
               F.getDocsFromServer(query(collection(db, name), where('uid', '==', uid)))),
             F.getDocsFromServer(collection(db, 'users', uid, 'inboxReads'))
           ]);
@@ -475,6 +475,7 @@ async function firebaseBackend(settings, emulator) {
       const get = name => F.getDocsFromServer(collection(db, name));
       const [users, att, qs, apps, seats, surveys, certs, links, codes, assign, roll, invites, votes, tables, tAssign, notes, sums, dlgSurveys, checkins] = await Promise.all(["users", "attendance", "questions", "deepApps", "deepSeats", "surveys", "certs", "lectureLinks", "onlineCodes", "deepAssign", "rollcall", "judgeInvites", "votes", "tables", "tableAssign", "tableNotes", "summaries", "dlgSurveys", "dlgCheckin"].map(get));
       const slips = await Promise.all(opinionCols().map(c => F.getDocsFromServer(c)));
+      const devices = await get("pushDevices");
       const staff = new Set((await get("staff")).docs.map(d => d.id));
       const refs = [];
       // 심화 좌석과 지원서는 같은 묶음에서 함께 지움(좌석이 먼저 사라져야 지원서 삭제 허용)
@@ -484,7 +485,7 @@ async function firebaseBackend(settings, emulator) {
         const reads = await F.getDocsFromServer(collection(db, "users", u.id, "inboxReads"));
         refs.push(...reads.docs.map(d => d.ref), u.ref);
       }
-      refs.push(...att.docs.map(d => d.ref), ...qs.docs.map(d => d.ref), ...surveys.docs.map(d => d.ref), ...certs.docs.map(d => d.ref), ...links.docs.map(d => d.ref), ...codes.docs.map(d => d.ref), ...roll.docs.map(d => d.ref), ...invites.docs.map(d => d.ref), ...[votes, tables, tAssign, notes, sums, dlgSurveys, checkins, ...slips].flatMap(x => x.docs.map(d => d.ref)));
+      refs.push(...att.docs.map(d => d.ref), ...qs.docs.map(d => d.ref), ...surveys.docs.map(d => d.ref), ...certs.docs.map(d => d.ref), ...links.docs.map(d => d.ref), ...codes.docs.map(d => d.ref), ...roll.docs.map(d => d.ref), ...invites.docs.map(d => d.ref), ...[votes, tables, tAssign, notes, sums, dlgSurveys, checkins, devices, ...slips].flatMap(x => x.docs.map(d => d.ref)));
       for (let i = 0; i < seatPairs.length; i += 400) { const b = F.writeBatch(db); seatPairs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
       for (let i = 0; i < refs.length; i += 400) { const b = F.writeBatch(db); refs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
       const counts = { users: users.docs.filter(u => !staff.has(u.id)).length, attendance: att.size, questions: qs.size, deepApps: apps.size, surveys: surveys.size, certs: certs.size, rollcall: roll.size, votes: votes.size, tableNotes: notes.size, summaries: sums.size, opinions: slips.reduce((s, x) => s + x.size, 0), dlgSurveys: dlgSurveys.size };
@@ -494,6 +495,47 @@ async function firebaseBackend(settings, emulator) {
     // 2.1.0 운영 안전장치: 작업 기록·오류 기록·전체 자료 백업(관리자 내려받기)
     watchAuditLog(cb) { return onSnapshot(query(collection(db, "auditLog"), F.orderBy("at", "desc"), F.limit(100)), s => cb(rows(s).map(r => ({ ...r, at: toMs(r.at) }))), () => cb([])); },
     watchErrors(cb) { return onSnapshot(query(collection(db, "errorLog"), F.orderBy("at", "desc"), F.limit(50)), s => cb(rows(s).map(r => ({ ...r, at: toMs(r.at) }))), () => cb([])); },
+    // 2.1.0 예약 공지(30분마다 도는 발송 프로그램이 게시, 늦으면 운영진 앱이 대신 게시)
+    watchScheduled(cb) { return onSnapshot(collection(db, "scheduledNotices"), s => cb(rows(s).map(r => ({ ...r, publishAt: toMs(r.publishAt) })).sort((a, b) => a.publishAt - b.publishAt)), () => cb([])); },
+    async addScheduledNotice({ id, title, body, publishAt, kind = "" }) {
+      ensureOnline();
+      await setDoc(doc(db, "scheduledNotices", id || `s${Date.now().toString(36)}`), { title, body, audience: "all", publishAt: F.Timestamp.fromMillis(publishAt), kind, at: ts(), by: api.user.uid });
+    },
+    async deleteScheduled(id) { await deleteDoc(doc(db, "scheduledNotices", id)); },
+    async publishScheduled(id) {
+      ensureOnline();
+      const ref = doc(db, "scheduledNotices", id);
+      return transaction(async tx => {
+        const s = await tx.get(ref); if (!s.exists()) return false;
+        const d = s.data();
+        tx.set(doc(db, "notices", `sched_${id}`), { title: d.title, body: d.body, audience: "all", at: ts(), by: d.by || api.user.uid });
+        tx.delete(ref);
+        return true;
+      });
+    },
+    watchPushState(cb) { return onSnapshot(doc(db, "pushState", "cursor"), s => cb(s.exists() ? toMs(s.data().since) : 0), () => cb(0)); },
+    // 2.1.0 휴대폰 알림(웹): 공개 열쇠가 설정된 웹에서만
+    async pushSupport() {
+      if (isNative || !settings.webPushKey || !M || !("serviceWorker" in navigator) || typeof Notification === "undefined") return "none";
+      try { if (!(await M.isSupported())) return "none"; } catch (e) { return "none"; }
+      return Notification.permission === "denied" ? "denied" : "ok";
+    },
+    async pushEnabled() { return localStorage.getItem("psb_push_id") || ""; },
+    async enablePush() {
+      if ((await api.pushSupport()) !== "ok") throw Object.assign(new Error("push unsupported"), { code: "unsupported" });
+      if ((await Notification.requestPermission()) !== "granted") throw Object.assign(new Error("denied"), { code: "denied" });
+      const token = await M.getToken(M.getMessaging(app), { vapidKey: settings.webPushKey, serviceWorkerRegistration: await navigator.serviceWorker.ready });
+      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(token)))].map(b => b.toString(16).padStart(2, "0")).join("");
+      await setDoc(doc(db, "pushDevices", hash), { uid: api.user.uid, token, platform: "web", at: ts() });
+      localStorage.setItem("psb_push_id", hash);
+      return hash;
+    },
+    async disablePush() {
+      const id = localStorage.getItem("psb_push_id");
+      try { await M.deleteToken(M.getMessaging(app)); } catch (e) {}
+      if (id) await deleteDoc(doc(db, "pushDevices", id)).catch(() => {});
+      localStorage.removeItem("psb_push_id");
+    },
     async logError(msg, where = "") {
       if (!api.user) return;
       await F.addDoc(collection(db, "errorLog"), { msg: scrubError(msg) || "(내용 없음)", where: String(where).slice(0, 40), ver: VERSION, at: ts(), by: api.user.uid });
@@ -729,6 +771,15 @@ function demoBackend({ seeded = false } = {}) {
     async resetDialogue() { const g = dlg(); Object.assign(g, { state: { phase: "setup", program: g.state?.program || "3h", rehearsal: g.state?.rehearsal === true }, votes: {}, tables: [], assign: {}, notes: {}, sums: {}, opinions: {}, surveys: {}, checkins: {}, checkinCode: "" }); save(); },
     watchPurgeLog(cb) { return sub(() => cb([...(D.purgeLog || [])])); },
     watchAuditLog(cb) { return sub(() => cb([...(D.audit || [])].reverse().slice(0, 100))); },
+    watchScheduled(cb) { return sub(() => cb(Object.entries(D.scheduled || {}).map(([id, x]) => ({ id, ...x })).sort((a, b) => a.publishAt - b.publishAt))); },
+    async addScheduledNotice({ id, title, body, publishAt, kind = "" }) { D.scheduled = { ...(D.scheduled || {}), [id || `s${Date.now().toString(36)}`]: { title, body, audience: "all", publishAt, kind, by: api.user.uid } }; save(); },
+    async deleteScheduled(id) { if (D.scheduled) delete D.scheduled[id]; save(); },
+    async publishScheduled(id) { const x = (D.scheduled || {})[id]; if (!x) return false; D.notices.unshift({ id: `sched_${id}`, title: x.title, body: x.body, audience: "all", at: Date.now() }); delete D.scheduled[id]; save(); return true; },
+    watchPushState(cb) { return sub(() => cb(0)); },
+    async pushSupport() { return "none"; },
+    async pushEnabled() { return ""; },
+    async enablePush() { throw Object.assign(new Error("push unsupported"), { code: "unsupported" }); },
+    async disablePush() {},
     watchErrors(cb) { return sub(() => cb([...(D.errors || [])].reverse().slice(0, 50))); },
     async logError(msg, where = "") { if (!api.user) return; D.errors = [...(D.errors || []), { msg: scrubError(msg), where, ver: VERSION, at: Date.now(), by: api.user.uid }].slice(-50); save(); },
     async exportAll() { const data = JSON.parse(JSON.stringify(D)); return { v: 1, app: VERSION, at: new Date().toISOString(), demo: true, counts: fromPairs(Object.entries(data).map(([k, v]) => [k, v && typeof v === "object" ? Object.keys(v).length : 1])), data }; },

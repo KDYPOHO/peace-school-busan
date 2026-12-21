@@ -59,10 +59,10 @@ export function signJwt(sa, now = Math.floor(Date.now() / 1000), scope = "https:
   const sig = createSign("RSA-SHA256").update(`${head}.${body}`).sign(sa.private_key);
   return `${head}.${body}.${b64url(sig)}`;
 }
-export async function accessToken(sa, fetchFn = fetch) {
+export async function accessToken(sa, fetchFn = fetch, scope) {
   const r = await fetchFn("https://oauth2.googleapis.com/token", {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: signJwt(sa) })
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: signJwt(sa, undefined, scope) })
   });
   if (!r.ok) throw new Error(`접속 토큰 실패 (${r.status})`);
   return (await r.json()).access_token;

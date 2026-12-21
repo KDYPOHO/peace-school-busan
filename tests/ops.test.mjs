@@ -37,3 +37,13 @@ test("작업 기록 대상에는 이름·내용 없이 ID·건수·단계만", (
   assert.equal(auditTarget("recordAttendance", ["uid1", 2, "qr"]), "uid1 · 2강");
   for (const k of Object.keys(AUDIT_LABEL)) assert.match(k, /^[a-zA-Z]{3,30}$/);
 });
+
+test("행사 안내 예약 공지: 7일 전·전날 오전 10시, 이미 지난 시각은 빼기", async () => {
+  const { eventNoticeDrafts } = await import("../www/js/ops.js");
+  const d = eventNoticeDrafts({ date: "2027-05-15", time: "13:00", place: "부산시민공원", now: Date.parse("2027-05-01T00:00:00Z") });
+  assert.deepEqual(d.map(x => [x.id, new Date(x.publishAt).toISOString()]), [["event7", "2027-05-08T01:00:00.000Z"], ["event1", "2027-05-14T01:00:00.000Z"]]);
+  assert.match(d[0].body, /2027\. 5\. 15\.\(토\) 13:00/);
+  assert.match(d[1].body, /장소: 부산시민공원/);
+  assert.equal(eventNoticeDrafts({ date: "2027-05-15", now: Date.parse("2027-05-10T00:00:00Z") }).length, 1);
+  assert.equal(eventNoticeDrafts({ date: "" }).length, 0);
+});

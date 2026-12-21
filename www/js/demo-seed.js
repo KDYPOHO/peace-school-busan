@@ -130,5 +130,8 @@ function dialogueSeed(users) {
     1: { text: "○ 핵심 쟁점\n- 분단체제를 상징하는 법의 범위와 실제 적용 사례 확인 필요성\n○ 모인 의견\n- 평화체제 관련 법률의 실효성 보완\n- 지역 평화 조례 제안(2건)\n○ 다른 의견(소수 의견)\n- 법 제정보다 교육·교류 제도 마련이 먼저라는 의견", status: "draft", source: "ai", model: "claude-opus-5-5", flags: [], at: DEMO_NOW - 60_000, by: "demo_staff", checkedBy: "", publishedBy: "" },
     2: { text: "○ 핵심 쟁점\n- 해양 관문의 의미를 물류와 사람 교류 중 어디에 둘지\n○ 모인 의견\n- 북항 재개발 부지 평화 기록관 설치 제안\n- 크루즈·청년 교류선 등 사람 교류 우선\n○ 다른 의견(소수 의견)\n- 안보 시설과의 조화 검토 필요", status: "published", source: "ai", model: "claude-opus-5-5", flags: [], at: DEMO_NOW - 10 * 60_000, by: "demo_staff", checkedBy: tables[1]?.facilitator || "demo_u1", publishedBy: "demo_admin" }
   };
-  return { state: { phase: "discussion", program: "3h", chosen, tally, voters: members.length, startAt: DEMO_NOW - 12 * 60_000 }, topics, votes, tables, assign: plan.assign, notes, sums };
+  // 2.1.0 의견 쪽지(이름 없이, 1번 테이블 2장)
+  const others = (plan.tables[0]?.uids || []).filter(u => u !== me);
+  const opinions = { 1: fromPairs([["청년이 참여할 수 있는 평화 조례 공청회가 있으면 좋겠어요", 9], ["법 이야기가 어려웠어요. 쉬운 사례를 먼저 들려주시면 좋겠어요", 4]].map(([text, ago], i) => [`${others[i] || `demo_x${i}`}_1`, { text, at: DEMO_NOW - ago * 60_000 }])) };
+  return { state: { phase: "discussion", program: "3h", rehearsal: false, chosen, tally, voters: members.length, startAt: DEMO_NOW - 12 * 60_000 }, topics, votes, tables, assign: plan.assign, notes, sums, opinions, surveys: {} };
 }

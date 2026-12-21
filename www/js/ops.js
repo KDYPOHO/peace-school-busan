@@ -48,7 +48,8 @@ export const AUDIT_LABEL = {
   setDeepAssign: "심화 배정", createJudgeInvite: "심사위원 초대", deleteJudgeInvite: "초대 코드 삭제",
   setDialogue: "사회적 대화 단계", saveTables: "테이블 배정", publishSummary: "정리문 공개",
   resetDialogue: "사회적 대화 초기화", setCheckinCode: "입장 확인 코드", purgeAll: "보관 기간 경과 파기", exportAll: "전체 자료 백업 내려받기",
-  addScheduledNotice: "공지 예약", deleteScheduled: "예약 공지 삭제", publishScheduled: "예약 공지 바로 게시"
+  addScheduledNotice: "공지 예약", deleteScheduled: "예약 공지 삭제", publishScheduled: "예약 공지 바로 게시",
+  saveLectureSchedule: "강의 일정 수정", saveLecturer: "강사 소개 수정"
 };
 // 기록 대상: 계정 ID·문서 ID·건수·단계만(이름·글 내용은 남기지 않음)
 export function auditTarget(method, args = []) {
@@ -73,4 +74,15 @@ export function eventNoticeDrafts({ date, time = "13:00", place = "", title = "�
     { id: "event7", kind: "event7", publishAt: ten(7), title: `[${title}] 일주일 뒤 열려요`, body: `${title}가 ${day(at)} ${time}에 열려요.${where}\n앱의 '대화' 탭에서 토론 주제를 미리 살펴봐 주세요. 당일에는 입장 확인 뒤 투표와 테이블 토론을 해요.` },
     { id: "event1", kind: "event1", publishAt: ten(1), title: `[${title}] 내일 열려요`, body: `내일 ${day(at)} ${time}에 ${title}가 열려요.${where}\n도착하면 대형 화면의 QR이나 입장 코드로 입장을 확인해 주세요. 휴대폰을 충전해 오시면 좋아요.` }
   ].filter(d => d.publishAt > now);
+}
+
+// 2.1.0 강의 일정 입력 검사: 날짜 YYYY-MM-DD, 시각 HH:MM, 끝이 시작보다 뒤(자정 넘기면 다음 날)
+export function parseLectureForm({ date, start, end }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "") || !/^\d{2}:\d{2}$/.test(start || "") || !/^\d{2}:\d{2}$/.test(end || "")) return null;
+  const s = Date.parse(`${date}T${start}:00+09:00`);
+  let e = Date.parse(`${date}T${end}:00+09:00`);
+  if (!Number.isFinite(s) || !Number.isFinite(e)) return null;
+  if (e <= s) e += 86_400_000;
+  if (e - s > 12 * 3600_000) return null;
+  return { start: s, end: e };
 }

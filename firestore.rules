@@ -234,6 +234,30 @@ service cloud.firestore {
 
     match /courseSchedule/{id} {
       allow read: if canUseCourse();
+      // 2.1.0 운영진이 앱에서 강의 일정·제목·장소를 고침(1~5강만). 시각 순서 검사, 고친 사람·시각 기록
+      allow create, update: if isStaff() && id in ['1', '2', '3', '4', '5']
+        && request.resource.data.keys().hasOnly(['start', 'end', 'opensAt', 'closesAt', 'title', 'place', 'at', 'by'])
+        && request.resource.data.start is timestamp && request.resource.data.end is timestamp
+        && request.resource.data.opensAt is timestamp && request.resource.data.closesAt is timestamp
+        && request.resource.data.opensAt <= request.resource.data.start
+        && request.resource.data.start < request.resource.data.end
+        && request.resource.data.end <= request.resource.data.closesAt
+        && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 80
+        && request.resource.data.get('place', '') is string && request.resource.data.get('place', '').size() <= 80
+        && request.resource.data.at == request.time && request.resource.data.by == me();
+    }
+    // 2.1.0 강사 소개: 운영진이 강사 본인 게시 동의를 받은 뒤 입력(동의 확인 칸 필수)
+    match /lecturers/{n} {
+      allow read: if canUseCourse();
+      allow create, update: if isStaff() && n in ['1', '2', '3', '4', '5']
+        && request.resource.data.keys().hasOnly(['name', 'bio', 'photo', 'consent', 'at', 'by'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40
+        && request.resource.data.get('bio', '') is string && request.resource.data.get('bio', '').size() <= 300
+        && request.resource.data.get('photo', '') is string
+        && (request.resource.data.get('photo', '') == '' || request.resource.data.photo.matches('^https://[^\\s]{1,480}$'))
+        && request.resource.data.consent == true
+        && request.resource.data.at == request.time && request.resource.data.by == me();
+      allow delete: if isStaff();
     }
 
     function seatPath(n) {

@@ -287,3 +287,19 @@ test('2.1.0 예약 공지는 운영진만, 알림 기기는 본인만(운영진�
   await assertSucceeds(deleteDoc(doc(db('m1'), 'pushDevices', id)));
   await assertFails(setDoc(doc(db('chief'), 'pushState', 'cursor'), { since: new Date() }));
 });
+
+test('2.1.0 강의 일정·강사 소개는 운영진만, 시각 순서·게시 동의 확인', async () => {
+  const t = ms => new Date(ms), s = Date.parse('2027-04-10T04:00:00Z'), e = s + 4 * 3600_000;
+  const sched = (uid, n = '1', data = {}) => setDoc(doc(db(uid), 'courseSchedule', n), { start: t(s), end: t(e), opensAt: t(s - 1800_000), closesAt: t(e + 3600_000), title: '바뀐 제목', place: '부산시민공원', ...stamp(uid), ...data });
+  await assertSucceeds(sched('operator'));
+  await assertFails(sched('m1'));
+  await assertFails(sched('operator', 'deep'));                     // 심화 마감은 앱에서 못 바꿈
+  await assertFails(sched('operator', '2', { end: t(s - 1) }));      // 끝이 시작보다 앞
+  await assertFails(sched('operator', '2', { title: 'x'.repeat(81) }));
+  const lec = (uid, data = {}) => setDoc(doc(db(uid), 'lecturers', '1'), { name: '가상 강사', bio: '소개', photo: 'https://example.invalid/a.jpg', consent: true, ...stamp(uid), ...data });
+  await assertSucceeds(lec('operator'));
+  await assertFails(lec('m1'));
+  await assertFails(lec('operator', { consent: false }));
+  await assertFails(lec('operator', { photo: 'http://example.invalid/a.jpg' }));
+  await assertSucceeds(getDoc(doc(db('m1'), 'lecturers', '1')));
+});

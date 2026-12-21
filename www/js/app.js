@@ -14,7 +14,8 @@ const memberLabel = u => !u || !u.memberType ? "-" : u.memberType !== "자문위
 const isPendingMember = u => u.memberType === "자문위원" && u.memberVerified !== "verified" && u.memberVerified !== "rejected";
 const memberFields = (d, px) => d.memberType !== "자문위원" ? "" : `<div class="row" style="gap:8px"><label class="f" style="flex:1">자문위원 기수<select id="${px}Term">${TERMS.map(t => `<option ${d.memberTerm === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label class="f" style="flex:1.4">위촉 번호 (선택)<input id="${px}MemNo" maxlength="20" value="${esc(d.memberNo || "")}" placeholder="위촉장 번호"></label></div><p class="small muted" style="margin:-4px 0 4px">자문위원은 운영진이 명단과 대조해 인증한 뒤 '인증됨'으로 표시돼요. 그전까지는 '인증 대기'예요.</p>`;
 import { initCompat } from "./compat.js";
-import { overdueQuestions, weeklySummary, purgeNotice, AUDIT_LABEL, ERROR_LIMIT, QUESTION_OVERDUE_H, eventNoticeDrafts } from "./ops.js";
+import { RELEASE } from "./release.js";
+import { overdueQuestions, weeklySummary, purgeNotice, AUDIT_LABEL, ERROR_LIMIT, QUESTION_OVERDUE_H, eventNoticeDrafts, parseLectureForm } from "./ops.js";
 import { fromPairs, DIALOGUE, PHASE_LABEL, PROGRAMS, programMinutes, programSchedule, isDialogueMember, sortTopics, tallyVotes, pickTopics, planTables, remainingMs, fmtRemain, summaryFlags, SUMMARY_NOTICE, AI_NOTICE, OPINION, DLG_SURVEY, REHEARSAL_NOTICE, surveyAverages, dialogueReport, tableForecast, checkinCodeOk } from "./dialogue.js";
 import { initI18n, langChips, toHelperQuery, currentLang } from "./i18n.js";
 import { privacyHtml, termsHtml, permissionsHtml, consentTable, CONSENT_REQUIRED, CONSENT_OPTIONAL, CONSENT_PHOTO } from "./legal.js";
@@ -621,7 +622,7 @@ const orgKey = u => (u.orgRegion && u.orgRegion !== ORG_NONE ? u.orgRegion : ORG
 
 /* ───────── 참가자 화면 ───────── */
 function lectureCard(l, tag) {
-  return `<h2>${esc(l.title)}</h2><p>${fmtDate(l.date)} ${l.start}~${l.end}${localTimeNote(l)} · ${esc(VENUE)}</p>`;
+  return `<h2>${esc(l.title)}</h2><p>${fmtDate(l.date)} ${l.start}~${l.end}${localTimeNote(l)} · ${esc(l.place || VENUE)}</p>`;
 }
 function updateInquiryBadge() {
   const tab = $('[data-tab="ai"]');
@@ -644,7 +645,7 @@ function lectureSheet(n) {
     <div style="margin-top:8px">${a ? `<span class="pill p-ok">${ic("check")}출석</span>` : st === "past" ? '<span class="pill p-bad">결석</span>' : st === "today" ? '<span class="pill p-warn">오늘</span>' : '<span class="pill p-mute">예정</span>'}</div>
     <h3 style="margin:16px 0 4px">진행 순서(안)</h3>
     <ol class="timeline">${LECTURE_FLOW.map(([t, w]) => `<li><b>${esc(t)}</b>${esc(w)}</li>`).join("")}</ol>
-    <dl class="facts"><dt>장소</dt><dd>${esc(VENUE)}</dd><dt>강사</dt><dd>${esc(LECTURER_NOTE)}</dd><dt>준비물</dt><dd>${esc(LECTURE_BRING)}</dd><dt>자료</dt><dd>${linkHtml(l.n) || (st === "past" ? "강의 자료와 다시보기는 공지로 안내해요. 다시보기는 출석으로 인정되지 않아요." : "강의가 끝나면 자료와 다시보기를 공지로 안내해요.")}</dd></dl>
+    <dl class="facts"><dt>장소</dt><dd>${esc(l.place || VENUE)}</dd><dt>강사</dt><dd>${lecturerHtml(l.n)}</dd><dt>준비물</dt><dd>${esc(LECTURE_BRING)}</dd><dt>자료</dt><dd>${linkHtml(l.n) || (st === "past" ? "강의 자료와 다시보기는 공지로 안내해요. 다시보기는 출석으로 인정되지 않아요." : "강의가 끝나면 자료와 다시보기를 공지로 안내해요.")}</dd></dl>
     ${a && !S.mySurveys.includes(l.n) ? '<button class="btn block" type="button" id="surveyBtn" style="margin-top:14px">만족도 조사 참여 (1분)</button>' : a ? '<p class="small muted" style="margin:14px 0 0">만족도 조사에 응답해 주셔서 고마워요.</p>' : ""}`);
   const sb = $("#surveyBtn"); if (sb) sb.onclick = () => { closeSheet(); surveySheet(l.n); };
 }
@@ -656,6 +657,12 @@ function linkHtml(n) {
 }
 // 출석했지만 아직 응답하지 않은 강의(가장 최근 것)
 const pendingSurvey = () => myAttended().filter(n => !S.mySurveys.includes(n)).sort((x, y) => y - x)[0];
+// 2.1.0 강사 소개(운영진이 강사 게시 동의를 받은 뒤 입력). 없으면 '섭외 중' 안내
+function lecturerHtml(n) {
+  const x = (S.lecturers || {})[n];
+  if (!x?.name) return esc(LECTURER_NOTE);
+  return `<span data-noi18n><b>${esc(x.name)}</b>${x.bio ? `<br><span class="small muted">${esc(x.bio)}</span>` : ""}</span>${x.photo ? `<br><img src="${esc(x.photo)}" alt="${esc(x.name)} 사진" loading="lazy" referrerpolicy="no-referrer" style="max-width:120px;border-radius:10px;margin-top:6px">` : ""}`;
+}
 function surveySheet(n) {
   const l = S.lectures.find(x => x.n === n); if (!l) return;
   sheet(`<div class="eyebrow">${n}강 만족도 조사</div><h2>${esc(l.title)}</h2><p class="small muted" style="margin:0 0 12px">5문항, 1분이면 끝나요. 응답은 이름 없이 통계로만 쓰여요.</p>
@@ -847,6 +854,7 @@ const VIEWS = {
       <div class="list settings">
         ${S.pushSupport && S.pushSupport !== "none" ? `<div class="li"><div class="body"><div class="k">휴대폰 알림</div><div class="small muted">${S.pushSupport === "denied" ? "브라우저 설정에서 이 사이트 알림이 막혀 있어요" : "새 공지·문의 답변·가입 결과를 알려 드려요(최대 30분쯤 늦을 수 있어요)"}</div></div><label class="toggle" aria-label="휴대폰 알림"><input type="checkbox" id="pushT" ${S.pushOn ? "checked" : ""} ${S.pushSupport === "denied" ? "disabled" : ""}><span></span></label></div>` : ""}
         ${remindersAvailable() ? `<div class="li"><div class="body"><div class="k">강의 알림</div><div class="small muted">강의 전날 저녁 7시와 시작 1시간 전</div></div><label class="toggle" aria-label="강의 알림"><input type="checkbox" id="remT" ${LS.get("remind", false) ? "checked" : ""}><span></span></label></div>` : ""}
+        <button type="button" class="li" id="relBtn" style="border:0;background:none;text-align:left;font:inherit;color:inherit;width:100%"><div class="body"><div class="k">새 소식 · ${esc(RELEASE.version)}</div><div class="small muted">이번 업데이트에서 바뀐 점</div></div>${chev()}</button>
         <div class="li"><div class="body"><div class="k">큰 글씨</div><div class="small muted">글자를 키워 읽기 편하게</div></div><label class="toggle" aria-label="큰 글씨"><input type="checkbox" id="lgT" ${LS.get("large", false) ? "checked" : ""}><span></span></label></div>
         <div class="li"><div class="body"><div class="k">화면 테마</div></div><div class="chips">${[["system", "자동"], ["light", "밝게"], ["dark", "어둡게"]].map(([k, l]) => `<button class="chip" data-theme-set="${k}" aria-pressed="${LS.get("theme", "system") === k}">${l}</button>`).join("")}</div></div>
         <div class="li"><div class="body"><div class="k">언어 · Language</div></div>${langChips()}</div>
@@ -947,8 +955,27 @@ const VIEWS = {
       const att = S.allAtt.filter(a => a.lecture === l.n).length;
       return `<section class="card">
         ${cardH(`${l.n}강 · ${fmtDate(l.date)}`, `<span class="pill ${lectureState(l) === "past" ? "p-mute" : lectureState(l) === "today" ? "p-warn" : "p-mute"}">${lectureState(l) === "past" ? "종료" : lectureState(l) === "today" ? "오늘" : "예정"}</span>`)}
-        <p class="small" style="margin:0 0 10px">${esc(l.title)}</p>
-        <form class="form" data-linkform="${l.n}">
+        <p class="small" style="margin:0 0 10px">${esc(l.title)}${l.place ? ` · ${esc(l.place)}` : ""}</p>
+        <details><summary class="small"><b>일정·제목·장소 고치기</b></summary>
+          <form class="form" data-schedform="${l.n}" style="margin-top:8px">
+            <div class="row wrap" style="gap:8px"><label class="f mini">날짜<input type="date" name="date" value="${esc(l.date)}" required></label><label class="f mini">시작<input type="time" name="start" value="${esc(l.start)}" required></label><label class="f mini">끝<input type="time" name="end" value="${esc(l.end)}" required></label></div>
+            <label class="f">제목<input name="title" maxlength="80" value="${esc(l.title)}"></label>
+            <label class="f">장소(비우면 기본 장소)<input name="place" maxlength="80" value="${esc(l.place || "")}" placeholder="${esc(VENUE)}"></label>
+            <label class="li check-li" style="margin:0"><input type="checkbox" name="notify" checked><div class="body small">바뀐 내용을 참가자 공지로 함께 올리기</div></label>
+            <button class="btn ghost" type="submit">일정 저장</button>
+          </form>
+          <p class="small muted" style="margin:6px 0 0">저장하면 새 버전 없이 모든 앱에 바로 바뀌고, 기기 강의 알림도 앱을 열 때 다시 맞춰져요. 온라인 출석은 시작 30분 전부터 끝난 뒤 1시간까지 열려요.</p>
+        </details>
+        <details style="margin-top:8px"><summary class="small"><b>강사 소개</b> ${(S.lecturers || {})[l.n]?.name ? `<span class="pill p-ok">${esc(S.lecturers[l.n].name)}</span>` : '<span class="pill p-mute">섭외 중</span>'}</summary>
+          <form class="form" data-lecturerform="${l.n}" style="margin-top:8px">
+            <label class="f">이름<input name="name" maxlength="40" value="${esc((S.lecturers || {})[l.n]?.name || "")}"></label>
+            <label class="f">소개(300자)<textarea name="bio" rows="3" maxlength="300">${esc((S.lecturers || {})[l.n]?.bio || "")}</textarea></label>
+            <label class="f">사진 주소(https, 선택)<input name="photo" type="url" inputmode="url" maxlength="480" value="${esc((S.lecturers || {})[l.n]?.photo || "")}"></label>
+            <label class="li check-li" style="margin:0"><input type="checkbox" name="consent" required><div class="body small">강사 본인에게 이름·소개·사진 게시 동의를 받았어요</div></label>
+            <div class="row wrap" style="gap:8px"><button class="btn ghost" type="submit">강사 소개 저장</button>${(S.lecturers || {})[l.n]?.name ? `<button class="btn ghost danger" type="button" data-lecturer-del="${l.n}">지우기</button>` : ""}</div>
+          </form>
+        </details>
+        <form class="form" data-linkform="${l.n}" style="margin-top:10px">
           <label class="f">강의 자료 링크 (https)<input type="url" name="material" inputmode="url" placeholder="https://" value="${esc(k.material || "")}" maxlength="490"></label>
           <label class="f">다시보기 링크 (https)<input type="url" name="replay" inputmode="url" placeholder="https://" value="${esc(k.replay || "")}" maxlength="490"></label>
           <button class="btn ghost" type="submit">링크 저장</button>
@@ -1714,6 +1741,7 @@ const BIND = {
     $("#editBtn").onclick = editProfileSheet;
     const pb = $("#printBtn"); pb && (pb.onclick = () => printCert(S.profile));
     $("#lgT").onchange = e => { LS.set("large", e.target.checked); applyPrefs(); };
+    if ($("#relBtn")) $("#relBtn").onclick = releaseSheet;
     const pt = $("#pushT");
     if (pt) pt.onchange = async () => {
       try {
@@ -1752,6 +1780,28 @@ const BIND = {
     }));
   },
   lec() {
+    $$("[data-schedform]").forEach(f => (f.onsubmit = async e => {
+      e.preventDefault();
+      const n = +f.dataset.schedform, old = S.lectures.find(x => x.n === n);
+      const t = parseLectureForm({ date: f.date.value, start: f.start.value, end: f.end.value });
+      if (!t) return toast("날짜와 시각을 확인해 주세요(12시간 이내)");
+      const title = f.title.value.trim(), place = f.place.value.trim();
+      if (!(await confirmSheet(`${n}강 일정을 바꿀까요?`, `${fmtDate(f.date.value)} ${f.start.value}~${f.end.value} · ${title || old.title}${place ? ` · ${place}` : ""}`, "저장"))) return;
+      try {
+        await B.saveLectureSchedule(n, { ...t, title: title === LECTURES.find(x => x.n === n)?.title ? "" : title, place });
+        if (f.notify.checked) await B.addNotice({ title: `[일정 변경] ${n}강 ${title || old.title}`.slice(0, 60), body: `${n}강 일정이 바뀌었어요.\n${fmtDate(f.date.value)} ${f.start.value}~${f.end.value} · ${place || VENUE}\n앱의 강의 알림도 새 일정으로 맞춰져요.`, audience: "all" });
+        toast(`${n}강 일정을 저장했어요${f.notify.checked ? " · 공지도 올렸어요" : ""}`);
+      } catch (e2) { toast("저장하지 못했어요"); }
+    }));
+    $$("[data-lecturerform]").forEach(f => (f.onsubmit = async e => {
+      e.preventDefault();
+      const n = +f.dataset.lecturerform, name = f.name.value.trim(), bio = f.bio.value.trim(), photo = f.photo.value.trim();
+      if (!name) return toast("강사 이름을 적어 주세요");
+      if (photo && !/^https:\/\/\S{1,480}$/.test(photo)) return toast("사진은 https:// 로 시작하는 주소만 넣을 수 있어요");
+      if (!f.consent.checked) return toast("강사 게시 동의를 먼저 확인해 주세요");
+      try { await B.saveLecturer(n, { name, bio, photo }); toast(`${n}강 강사 소개를 저장했어요`); } catch { toast("저장하지 못했어요"); }
+    }));
+    $$("[data-lecturer-del]").forEach(b => (b.onclick = async () => { if (!(await confirmSheet("강사 소개를 지울까요?", "참가자 화면에는 '섭외 중'으로 보여요.", "지우기", true))) return; try { await B.saveLecturer(+b.dataset.lecturerDel, { name: "" }); toast("지웠어요"); } catch { toast("지우지 못했어요"); } }));
     $$("[data-linkform]").forEach(f => (f.onsubmit = async e => {
       e.preventDefault();
       const n = +f.dataset.linkform, material = f.material.value.trim(), replay = f.replay.value.trim();
@@ -2566,7 +2616,22 @@ function publishOnsite() {
   B.publishOnsiteStats({ count, cap: ONSITE_CAP, full }).catch(() => {});
 }
 let prevAttCount = null;
+// 2.1.0 새 소식: 새 버전을 처음 열 때 한 번(로그인한 뒤), '나' 탭에서 다시 보기
+function releaseSheet() {
+  const list = rows => `<div class="list">${rows.map(([k, v]) => `<div class="li"><div class="body"><div class="k">${esc(k)}</div><div class="small muted">${esc(v)}</div></div></div>`).join("")}</div>`;
+  sheet(`<div class="eyebrow">새 소식 · ${esc(RELEASE.version)}</div><h2>앱이 새로워졌어요</h2>
+    <h3 style="margin:12px 0 6px;font-size:.9rem">${S.staff ? "참가자 화면" : "이렇게 바뀌었어요"}</h3>${list(RELEASE.member)}
+    ${S.staff ? `<h3 style="margin:14px 0 6px;font-size:.9rem">운영진 화면</h3>${list(RELEASE.staff)}` : ""}`);
+  LS.set("seenRelease", RELEASE.version);
+}
+function maybeShowRelease() {
+  if (LS.get("seenRelease", "") === RELEASE.version) return;
+  // 처음 설치한 사람에게는 띄우지 않고 본 것으로 둠
+  if (!LS.get("seenAnyRelease", false)) { LS.set("seenAnyRelease", true); LS.set("seenRelease", RELEASE.version); return; }
+  setTimeout(() => { if (!document.querySelector("#sheetHost .sheet")) releaseSheet(); }, 1200);
+}
 async function onSignedIn(u) {
+  maybeShowRelease();
   B.pushSupport?.().then(v => { S.pushSupport = v; }).catch(() => {});
   B.pushEnabled?.().then(v => { S.pushOn = !!v; }).catch(() => {});
   if (!u || (S.user && S.user.uid !== u.uid)) return;
@@ -2622,6 +2687,7 @@ async function onSignedIn(u) {
     refreshCourse();
   };
   unsubs.push(B.watchCourseSchedule(updateCourse, () => updateCourse({ lectures: {}, deepDeadline: null })));
+  if (B.watchLecturers) unsubs.push(B.watchLecturers(r => { S.lecturers = r; refresh(); }));
   startNotices();
   unsubs.push(B.watchInboxReads(keys => { S.reads = new Set(keys); S.inboxError = false; refresh(); }, () => { S.inboxError = true; refresh(); }));
   if (S.profile && (S.staff || isApprovedProfile(S.profile))) startProfileData();

@@ -19,9 +19,9 @@ test("암호화한 백업은 맞는 비밀 열쇠·암호로만 열림", () => {
 
 test("서비스 계정 토큰 요청 서명이 맞음", () => {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
-  const jwt = signJwt({ client_email: "backup@example.invalid", private_key: privateKey }, 1000);
+  const jwt = signJwt({ client_email: "weekly-backup-test-account", private_key: privateKey }, 1000);
   const [h, b, s] = jwt.split(".");
-  assert.deepEqual(JSON.parse(Buffer.from(b, "base64url")), { iss: "backup@example.invalid", scope: "https://www.googleapis.com/auth/datastore", aud: "https://oauth2.googleapis.com/token", iat: 1000, exp: 4600 });
+  assert.deepEqual(JSON.parse(Buffer.from(b, "base64url")), { iss: "weekly-backup-test-account", scope: "https://www.googleapis.com/auth/datastore", aud: "https://oauth2.googleapis.com/token", iat: 1000, exp: 4600 });
   assert.ok(createVerify("RSA-SHA256").update(`${h}.${b}`).verify(createPublicKey(publicKey), Buffer.from(s, "base64url")));
 });
 

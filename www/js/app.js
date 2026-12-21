@@ -14,6 +14,7 @@ const memberLabel = u => !u || !u.memberType ? "-" : u.memberType !== "자문위
 const isPendingMember = u => u.memberType === "자문위원" && u.memberVerified !== "verified" && u.memberVerified !== "rejected";
 const memberFields = (d, px) => d.memberType !== "자문위원" ? "" : `<div class="row" style="gap:8px"><label class="f" style="flex:1">자문위원 기수<select id="${px}Term">${TERMS.map(t => `<option ${d.memberTerm === t ? "selected" : ""}>${t}</option>`).join("")}</select></label><label class="f" style="flex:1.4">위촉 번호 (선택)<input id="${px}MemNo" maxlength="20" value="${esc(d.memberNo || "")}" placeholder="위촉장 번호"></label></div><p class="small muted" style="margin:-4px 0 4px">자문위원은 운영진이 명단과 대조해 인증한 뒤 '인증됨'으로 표시돼요. 그전까지는 '인증 대기'예요.</p>`;
 import { initCompat } from "./compat.js";
+import { overdueQuestions, weeklySummary, purgeNotice, AUDIT_LABEL, ERROR_LIMIT, QUESTION_OVERDUE_H } from "./ops.js";
 import { fromPairs, DIALOGUE, PHASE_LABEL, PROGRAMS, programMinutes, programSchedule, isDialogueMember, sortTopics, tallyVotes, pickTopics, planTables, remainingMs, fmtRemain, summaryFlags, SUMMARY_NOTICE, AI_NOTICE, OPINION, DLG_SURVEY, REHEARSAL_NOTICE, surveyAverages, dialogueReport } from "./dialogue.js";
 import { initI18n, langChips, toHelperQuery, currentLang } from "./i18n.js";
 import { privacyHtml, termsHtml, permissionsHtml, consentTable, CONSENT_REQUIRED, CONSENT_OPTIONAL, CONSENT_PHOTO } from "./legal.js";
@@ -114,6 +115,7 @@ function pickReason(title, reasons) {
 const kstNow = () => new Date(Date.now() + 9 * 3600e3);
 const todayStr = () => kstNow().toISOString().slice(0, 10);
 function fmtDate(iso) { const [y, m, d] = iso.split("-").map(Number); const w = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); return `${y}. ${m}. ${d}.(${DOW[w]})`; }
+const staffName = uid => S.staffList?.find(x => x.id === uid)?.label || (uid === S.user?.uid ? "나" : "운영진");
 function fmtTime(ms) { if (!ms) return ""; const d = new Date(ms + 9 * 3600e3); return `${d.getUTCMonth() + 1}. ${d.getUTCDate()}. ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; }
 // 해외 참가자: 기기 시간대가 한국과 다르면 현지 시각을 함께 보여 줌
 function localTimeNote(l) {
@@ -881,14 +883,19 @@ const VIEWS = {
     const verify = S.users.filter(isPendingMember).length;
     const openQs = S.questions.filter(q => !q.answer).length;
     const deepNew = S.deepApps.filter(a => a.status === "submitted").length;
+    const late = overdueQuestions(S.questions).length;
+    const daysLeft = Math.ceil((Date.parse(RETENTION_UNTIL + "T00:00:00+09:00") - Date.now()) / 86400000), purge = purgeNotice(daysLeft);
     const todos = [
       ["가입 승인 대기", S.pendingApprovals.length, "people", "approvals", "신청서를 확인하고 승인·보류·반려해요"],
-      ["답변 대기 문의", openQs, "noti", "", "참가자 문의에 답해요"],
+      ["답변 대기 문의", openQs, "noti", "", late ? `${late}건은 ${QUESTION_OVERDUE_H}시간이 넘었어요. 먼저 답해 주세요` : "참가자 문의에 답해요"],
+      ...(S.dlg.phase === "done" ? [["사회적 대화 결과보고서", 1, "course", "dlg", "토론이 끝났어요. 결과보고서 초안을 만들어 검토해요"]] : []),
+      ...(purge.show ? [[purge.label, 1, "course", "staffs", purge.hint]] : []),
       ["자문위원 인증 대기", verify, "people", "verify", "명단과 대조해 인증해요"],
       ["심화 지원서 검토", deepNew, "course", "deep", `정원 ${DEEP.cap}명 선발`],
       ["수료 위험 참가자", st.risk.length, "risk", "", "남은 강의를 모두 들어야 수료해요"]
     ];
     const maxAtt = Math.max(1, st.n);
+    const wk = weeklySummary({ users: S.users, pending: S.pendingApprovals, attendance: S.allAtt, questions: S.questions, errors: S.errors });
     return `
     <section class="card hero has-coin">${coin()}
       <div class="eyebrow">운영 현황 · ${fmtDate(todayStr())}</div>
@@ -898,6 +905,16 @@ const VIEWS = {
     <section class="card">
       ${cardH("처리할 일", `<span class="pill ${todos.some(t => t[1]) ? "p-warn" : "p-ok"}">${todos.reduce((a, t) => a + t[1], 0)}건</span>`)}
       <div class="list todo">${todos.map(([label, n, go, subKey, hint]) => `<button type="button" class="li" data-todo="${go}" data-todo-sub="${subKey}"><span class="n ${n ? "hot" : "zero"}">${n}</span><div class="body"><div class="k">${label}</div><div class="small muted">${hint}</div></div>${chev()}</button>`).join("")}</div>
+    </section>
+    <section class="card">
+      ${cardH("이번 주 운영 요약", '<span class="small muted">최근 7일 · 숫자만</span>')}
+      <div class="grid2">
+        <div class="stat"><b>${wk.signups}</b><span>새 신청</span></div>
+        <div class="stat"><b>${wk.attendance}</b><span>출석 처리</span></div>
+        <div class="stat"><b>${wk.asked}</b><span>새 문의 (답변 ${wk.answered})</span></div>
+        <div class="stat"><b class="${wk.overdue ? "warn" : ""}">${wk.overdue}</b><span>${QUESTION_OVERDUE_H}시간 넘은 문의</span></div>
+      </div>
+      <p class="small muted" style="margin:10px 0 0">운영 오류 기록 ${wk.errors}건${wk.errors ? ' <button class="btn ghost mini" type="button" id="errBtn">보기</button>' : ""}. 월요일마다 사무처 주간 보고에 쓰세요.</p>
     </section>
     <section class="card">
       ${cardH("강의별 출석", `<span class="small muted">신청 ${st.n}명 기준</span>`)}
@@ -950,7 +967,7 @@ const VIEWS = {
     </section>`;
     const purgeCard = `<section class="card">
       ${cardH("보관 기간과 파기", `<span class="pill ${daysLeft > 0 ? "p-mute" : "p-bad"}">${daysLeft > 0 ? `D-${daysLeft}` : "기한 지남"}</span>`)}
-      <p class="small muted" style="margin:0 0 10px">처리방침 제3조에 따라 ${fmtDate(RETENTION_UNTIL)}까지 보관한 뒤 참가자 정보·출결·문의·지원서·만족도·발급 대장을 한꺼번에 파기해요. 운영진 명단과 파기 기록은 남아요. 로그인 계정 삭제는 Firebase 콘솔에서 따로 해야 해요(확인 필요).</p>
+      <p class="small muted" style="margin:0 0 10px">파기할 때 비공개 백업 저장소의 백업 파일도 함께 지워요. 처리방침 제3조에 따라 ${fmtDate(RETENTION_UNTIL)}까지 보관한 뒤 참가자 정보·출결·문의·지원서·만족도·발급 대장을 한꺼번에 파기해요. 운영진 명단과 파기 기록은 남아요. 로그인 계정 삭제는 Firebase 콘솔에서 따로 해야 해요(확인 필요).</p>
       ${last ? `<p class="small" style="margin:0 0 10px">최근 파기: ${fmtTime(last.at)} · 참가자 ${last.counts?.users ?? 0}명, 출결 ${last.counts?.attendance ?? 0}건</p>` : ""}
       <button class="btn danger block" type="button" id="purgeBtn" ${isAdmin() && daysLeft <= 0 ? "" : "disabled"}>${isAdmin() ? (daysLeft > 0 ? "보관 기한 전에는 파기할 수 없어요" : "보관 기간 지난 자료 파기") : "파기는 관리자만 할 수 있어요"}</button>
     </section>`;
@@ -963,7 +980,18 @@ const VIEWS = {
       <p class="small muted" style="margin:6px 0 0">표시 이름은 운영진 명단에 보여요. 실명 대신 직함이나 번호를 권해요.</p>
       ${inv.length ? `<div class="list small" style="margin-top:8px">${inv.map(i => { const [c, l] = invState(i); return `<div class="li"><div class="body"><div class="k"><span data-noi18n>${esc(i.label)}</span> <span class="pill ${c}">${l}</span></div><div class="num" style="letter-spacing:.12em">${esc(i.code)}</div></div>${!i.used && i.exp > now ? `<button class="btn ghost mini" type="button" data-inv-copy="${esc(i.code)}">링크 복사</button>` : ""}<button class="btn ghost mini" type="button" data-inv-del="${esc(i.code)}">삭제</button></div>`; }).join("")}</div>` : ""}
     </section>` : "";
-    return certCard + purgeCard + inviteCard + VIEWS._staffList();
+    const audit = S.audit || [];
+    const backupCard = isAdmin() ? `<section class="card">
+      ${cardH("자료 백업", '<span class="pill p-ok">매주 자동</span>')}
+      <p class="small muted" style="margin:0 0 10px">매주 월요일 09:00 비공개 저장소에 암호화 백업이 쌓여요(최근 8주). 지금 바로 받아 두려면 아래 단추를 눌러요. 내려받은 파일에는 개인정보가 들어 있어 사무처 PC에만 보관해요.</p>
+      <button class="btn ghost block" type="button" id="exportBtn">전체 자료 백업 내려받기</button>
+    </section>
+    <section class="card">
+      ${cardH("운영진 작업 기록", `<span class="small muted">최근 ${audit.length}건</span>`)}
+      <p class="small muted" style="margin:0 0 10px">승인·출결 수정·발급·공지·공개·파기 같은 일을 누가 언제 했는지 자동으로 남아요. 고치거나 지울 수 없어요.</p>
+      ${audit.length ? `<div class="list small">${audit.slice(0, 30).map(a => `<div class="li"><div class="body"><div class="k">${esc(AUDIT_LABEL[a.action] || a.action)}</div><div class="small muted">${fmtTime(a.at)} · <span data-noi18n>${esc(staffName(a.by))}</span>${a.target ? ` · <span data-noi18n>${esc(a.target)}</span>` : ""}</div></div></div>`).join("")}</div>` : '<p class="small muted" style="margin:0">아직 기록이 없어요.</p>'}
+    </section>` : "";
+    return certCard + purgeCard + backupCard + inviteCard + VIEWS._staffList();
   },
   _staffList() {
     return `
@@ -1701,6 +1729,7 @@ const BIND = {
     const nudge = () => { S.notiDraft = { title: "[수료 안내] 남은 강의를 꼭 챙겨 주세요", body: "남은 강의를 모두 들으면 수료할 수 있어요. 현장 참석이 어렵다면 온라인 출석도 인정돼요." }; go("noti"); };
     $("#csvBtn").onclick = csvExport;
     $("#reportBtn").onclick = reportDraft;
+    if ($("#errBtn")) $("#errBtn").onclick = () => sheet(`<h2 style="margin:0 0 8px;font-size:1.05rem">운영 오류 기록</h2><p class="small muted" style="margin:0 0 10px">앱이 스스로 남긴 오류예요. 개인정보는 지운 뒤 저장돼요. 정보화 담당이 주 1회 확인해요.</p><div class="list small">${(S.errors || []).slice(0, 30).map(e => `<div class="li"><div class="body"><div class="k" data-noi18n>${esc(e.msg)}</div><div class="small muted">${fmtTime(e.at)} · ${esc(e.where || "-")} · ${esc(e.ver || "")}</div></div></div>`).join("") || '<p class="small muted">기록이 없어요.</p>'}</div>`);
     $$("[data-todo]").forEach(b => (b.onclick = () => {
       const t = b.dataset.todo, k = b.dataset.todoSub;
       if (t === "risk") return st.risk.length ? riskSheet() : toast("수료 위험 참가자가 없어요");
@@ -1729,6 +1758,16 @@ const BIND = {
       if (!(await confirmSheet("이 초대 코드를 지울까요?", "아직 쓰지 않은 코드는 더 이상 쓸 수 없게 돼요. 이미 등록된 심사위원은 운영진 명단에서 해제해 주세요.", "지우기", true))) return;
       try { await B.deleteJudgeInvite(b.dataset.invDel); toast("지웠어요"); } catch (e) { toast("지우지 못했어요"); }
     }));
+    const ex = $("#exportBtn");
+    if (ex) ex.onclick = async () => {
+      if (!(await confirmSheet("전체 자료를 내려받을까요?", "참가자 정보·출결·문의 같은 개인정보가 암호화 없이 들어 있어요. 사무처 PC에만 보관하고 메신저·메일로 보내지 마세요.", "내려받기"))) return;
+      try {
+        const data = await B.exportAll();
+        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
+        const a = document.createElement("a"); a.href = url; a.download = `평화학교_백업_${todayStr()}.json`; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000); toast(`백업을 내려받았어요 · ${Object.values(data.counts).reduce((x, y) => x + y, 0)}건`);
+      } catch (e) { toast("백업하지 못했어요. 연결을 확인해 주세요"); }
+    };
     const ic1 = $("#issueCerts");
     if (ic1) ic1.onclick = async () => {
       const issuedSet = new Set(S.certs || []);
@@ -2435,6 +2474,8 @@ function startStaffData() {
   staffUnsubs.push(B.watchSurveys(r => { S.surveys = r; refresh(); }));
   staffUnsubs.push(B.watchCerts(r => { S.certs = r; refresh(); }));
   staffUnsubs.push(B.watchPurgeLog(r => { S.purgeLog = r; refresh(); }));
+  staffUnsubs.push(B.watchErrors(r => { S.errors = r; refresh(); }));
+  if (isAdmin()) staffUnsubs.push(B.watchAuditLog(r => { S.audit = r; refresh(); }));
   staffUnsubs.push(B.watchDeepAssign(r => { S.assign = r; refresh(); }));
   staffUnsubs.push(B.watchRollcall(r => { S.rollcall = r; refresh(); }));
   startDialogue(true);
@@ -2578,6 +2619,16 @@ async function renderVerify() {
       : box("bad", "발급 기록이 없어요", '<p class="small">번호를 다시 확인하거나 발급 기관에 문의해 주세요. 보관 기간이 지나 기록을 파기했을 수도 있어요.</p>');
   } catch { $("#root").innerHTML = box("bad", "확인하지 못했어요", '<p class="small">연결을 확인한 뒤 다시 열어 주세요.</p>'); }
 }
+// 2.1.0 운영 오류 기록: 로그인한 사람의 앱에서 난 오류를 개인정보 지운 뒤 남김(한 번 켤 때 5건까지, 실패해도 조용히)
+let errCount = 0;
+function reportError(msg) {
+  if (!B?.logError || !S.user || errCount >= ERROR_LIMIT) return;
+  errCount++;
+  let where = ""; try { where = viewKey(); } catch (e) {}
+  B.logError(msg, where).catch(() => {});
+}
+window.addEventListener("error", e => reportError(`${e.message || "오류"} @${String(e.filename || "").split("/").pop()}:${e.lineno || 0}`));
+window.addEventListener("unhandledrejection", e => reportError(String(e.reason?.message || e.reason || "처리되지 않은 오류")));
 async function boot() {
   initCompat();
   initI18n();

@@ -1,0 +1,19 @@
+# 2.1.0 개발 자동 점검: 라이브러리·자동 검사 도구 보안 업데이트를 매주 PR로 알림(0원)
+# 병합은 자동 검사 통과를 확인한 뒤 총괄 결재("합쳐줘")로만 함
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule: { interval: weekly, day: monday, time: "09:00", timezone: Asia/Seoul }
+    open-pull-requests-limit: 3
+    groups:
+      firebase: { patterns: ["firebase", "firebase-*", "@firebase/*"] }
+      capacitor: { patterns: ["@capacitor/*"] }
+  - package-ecosystem: npm
+    directory: "/tools/dialogue-summarizer"
+    schedule: { interval: weekly, day: monday, time: "09:00", timezone: Asia/Seoul }
+    open-pull-requests-limit: 2
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: { interval: monthly, timezone: Asia/Seoul }
+    open-pull-requests-limit: 2

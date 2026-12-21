@@ -1,8 +1,11 @@
-import { DEEP, DEEP_APPLY_UNTIL, LECTURES } from "./config.js";
+import { AUDIT_LABEL, auditTarget, scrubError } from "./ops.js";
+import { APP, DEEP, DEEP_APPLY_UNTIL, LECTURES } from "./config.js";
 import { deleteAccountInOrder } from "./account-deletion.js";
 import { lectureWindow } from "./course.js";
 import { DEMO_ACCOUNTS, DEMO_NOW, demoSeed } from "./demo-seed.js";
 import { fromPairs } from "./dialogue.js";
+
+const VERSION = APP.version;
 
 const unavailable = () => Object.assign(new Error("Firebase configuration or connection unavailable"), { code: "unavailable" });
 export function isApprovedProfile(profile) {
@@ -481,8 +484,35 @@ async function firebaseBackend(settings, emulator) {
       const counts = { users: users.docs.filter(u => !staff.has(u.id)).length, attendance: att.size, questions: qs.size, deepApps: apps.size, surveys: surveys.size, certs: certs.size, rollcall: roll.size, votes: votes.size, tableNotes: notes.size, summaries: sums.size, opinions: slips.reduce((s, x) => s + x.size, 0), dlgSurveys: dlgSurveys.size };
       await setDoc(doc(collection(db, "purgeLog")), { at: ts(), by: api.user.uid, counts, until });
       return counts;
+    },
+    // 2.1.0 운영 안전장치: 작업 기록·오류 기록·전체 자료 백업(관리자 내려받기)
+    watchAuditLog(cb) { return onSnapshot(query(collection(db, "auditLog"), F.orderBy("at", "desc"), F.limit(100)), s => cb(rows(s).map(r => ({ ...r, at: toMs(r.at) }))), () => cb([])); },
+    watchErrors(cb) { return onSnapshot(query(collection(db, "errorLog"), F.orderBy("at", "desc"), F.limit(50)), s => cb(rows(s).map(r => ({ ...r, at: toMs(r.at) }))), () => cb([])); },
+    async logError(msg, where = "") {
+      if (!api.user) return;
+      await F.addDoc(collection(db, "errorLog"), { msg: scrubError(msg) || "(내용 없음)", where: String(where).slice(0, 40), ver: VERSION, at: ts(), by: api.user.uid });
+    },
+    // 관리자가 PC로 내려받는 전체 백업(암호화 안 됨: 사무처 PC에만 보관). 자동 암호화 백업은 tools/backup
+    async exportAll() {
+      ensureOnline();
+      const names = ["staff", "judgeInvites", "stats", "users", "onlineCodes", "lectureLinks", "surveys", "certs", "purgeLog", "attendance", "courseSchedule", "deepApps", "deepSeats", "deepAssign", "rollcall", "notices", "deepNotices", "questions", "scores", "dialogue", "topics", "votes", "tables", "tableAssign", "tableNotes", "summaries", "dlgSurveys", "auditLog", "errorLog"];
+      const plain = v => v && typeof v.toMillis === "function" ? new Date(v.toMillis()).toISOString() : Array.isArray(v) ? v.map(plain) : v && typeof v === "object" ? fromPairs(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v;
+      const out = {};
+      for (const n of names) { const snap = await F.getDocsFromServer(collection(db, n)); out[n] = fromPairs(snap.docs.map(d => [d.id, plain(d.data())])); }
+      const slips = await Promise.all(opinionCols().map(c => F.getDocsFromServer(c)));
+      slips.forEach((snap, i) => { if (snap.size) out[`tableOpinions/${i + 1}/opinions`] = fromPairs(snap.docs.map(d => [d.id, plain(d.data())])); });
+      return { v: 1, app: VERSION, at: new Date().toISOString(), counts: fromPairs(Object.entries(out).map(([k, v]) => [k, Object.keys(v).length])), data: out };
     }
   };
+  // 운영진이 한 일은 자동으로 작업 기록에 남김(실패해도 본래 일은 그대로). 이름·글 내용은 남기지 않음
+  for (const m of Object.keys(AUDIT_LABEL)) {
+    const f = api[m]; if (typeof f !== "function") continue;
+    api[m] = async (...args) => {
+      const r = await f.apply(api, args);
+      if (api.user) F.addDoc(collection(db, "auditLog"), { action: m, target: auditTarget(m, args), at: ts(), by: api.user.uid }).catch(() => {});
+      return r;
+    };
+  }
   return api;
 }
 
@@ -683,6 +713,10 @@ function demoBackend({ seeded = false } = {}) {
     watchDlgSurveys(cb) { return sub(() => cb(Object.values(dlg().surveys || {}).map(x => ({ a: x.a })))); },
     async resetDialogue() { const g = dlg(); Object.assign(g, { state: { phase: "setup", program: g.state?.program || "3h", rehearsal: g.state?.rehearsal === true }, votes: {}, tables: [], assign: {}, notes: {}, sums: {}, opinions: {}, surveys: {} }); save(); },
     watchPurgeLog(cb) { return sub(() => cb([...(D.purgeLog || [])])); },
+    watchAuditLog(cb) { return sub(() => cb([...(D.audit || [])].reverse().slice(0, 100))); },
+    watchErrors(cb) { return sub(() => cb([...(D.errors || [])].reverse().slice(0, 50))); },
+    async logError(msg, where = "") { if (!api.user) return; D.errors = [...(D.errors || []), { msg: scrubError(msg), where, ver: VERSION, at: Date.now(), by: api.user.uid }].slice(-50); save(); },
+    async exportAll() { const data = JSON.parse(JSON.stringify(D)); return { v: 1, app: VERSION, at: new Date().toISOString(), demo: true, counts: fromPairs(Object.entries(data).map(([k, v]) => [k, v && typeof v === "object" ? Object.keys(v).length : 1])), data }; },
     async purgeAll(until) {
       const keep = new Set(Object.keys(D.staff));
       const counts = { users: Object.keys(D.users).filter(u => !keep.has(u)).length, attendance: Object.keys(D.attendance).length, questions: D.questions.length, deepApps: Object.keys(D.deepApps).length, surveys: Object.keys(D.surveys || {}).length, certs: Object.keys(D.certs || {}).length, rollcall: Object.keys(D.rollcall || {}).length };

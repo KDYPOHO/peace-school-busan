@@ -95,6 +95,7 @@ nav.tabs button[aria-current="page"]{color:var(--brand-2);font-weight:700}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
 .stat b{display:block;font-size:1.45rem;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.stat b.warn{color:var(--bad)}
 .stat span{font-size:.75rem;color:var(--muted)}
 .qr{background:#fff;border-radius:12px;padding:12px;width:200px;height:200px;margin:4px auto 0;display:grid;place-items:center}
 .qr svg{width:100%;height:100%}

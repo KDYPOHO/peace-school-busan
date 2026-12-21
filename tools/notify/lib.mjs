@@ -23,7 +23,7 @@ export function planMessages({ notices = [], questions = [], users = [], devices
   const byUid = devices.reduce((m, d) => ((m[d.uid] ||= []).push(d), m), {});
   const out = [], seen = new Set();
   const push = (uid, title, body) => {
-    for (const d of byUid[uid] || []) { const key = `${d.id}|${title}`; if (!seen.has(key)) { seen.add(key); out.push({ deviceId: d.id, token: d.token, title, body, link: LINK }); } }
+    for (const d of byUid[uid] || []) { const key = `${d.id}|${title}`; if (!seen.has(key)) { seen.add(key); out.push({ deviceId: d.id, token: d.token, platform: d.platform || "web", title, body, link: LINK }); } }
   };
   const newNotices = notices.filter(n => fresh(n.at) && (n.audience || "all") === "all");
   if (newNotices.length) {
@@ -36,7 +36,10 @@ export function planMessages({ notices = [], questions = [], users = [], devices
 }
 
 // FCM v1 웹 알림(데이터만 보내고, 앱의 sw.js가 알림을 그림)
-export const fcmBody = m => ({ message: { token: m.token, webpush: { headers: { TTL: "86400", Urgency: "normal" }, data: { title: m.title, body: m.body, link: m.link } } } });
+// 웹: 데이터만 보내고 sw.js가 그림. 앱(안드로이드·iOS): 기기가 직접 그리도록 notification을 함께 보냄
+export const fcmBody = m => m.platform === "android" || m.platform === "ios"
+  ? { message: { token: m.token, notification: { title: m.title, body: m.body }, android: { priority: "NORMAL", ttl: "86400s" }, apns: { headers: { "apns-priority": "5" } } } }
+  : { message: { token: m.token, webpush: { headers: { TTL: "86400", Urgency: "normal" }, data: { title: m.title, body: m.body, link: m.link } } } };
 
 // 실행 한 번: 예약 공지 게시 → 알림 보내기 → 기준 시각 저장
 export async function runOnce({ base, project, token, now = Date.now(), fetchFn = fetch, log = console.log }) {

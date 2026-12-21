@@ -35,5 +35,7 @@
     <!-- 운영진 QR 출석 스캔용 카메라 -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 2.1.0 휴대폰 알림(안드로이드 13 이상은 사용자 허용 필요) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

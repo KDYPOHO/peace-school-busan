@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "701264486422",
+    "project_id": "kdypoho",
+    "storage_bucket": "kdypoho.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:701264486422:android:9deb6c792c79b3d7fb5537",
+        "android_client_info": {
+          "package_name": "kr.busan.peaceschool"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "701264486422-b2r00mibvu6g55om9mlfoce98sats8be.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA71Wu6SNaliHVr2sgmGqveZ2NJ1bY0NS4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "701264486422-b2r00mibvu6g55om9mlfoce98sats8be.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

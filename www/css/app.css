@@ -644,6 +644,7 @@ label.f.mini select{padding:6px 8px;font-size:.85rem;min-height:var(--tap)}
 .big-tables{display:grid;gap:10px;list-style:none;margin:14px 0 0;padding:0;text-align:left}
 .big-tables li{display:flex;gap:12px;align-items:flex-start;min-width:0;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);line-height:1.4}
 .big-tables li b{flex:none;font-size:1.5rem;line-height:1.1;color:var(--brand-2);font-variant-numeric:tabular-nums}
+.big-tables li span{flex:1;min-width:0;overflow-wrap:break-word;overflow-wrap:anywhere}
 .big-tables.many li{font-size:var(--t-sm)}
 .big-next{padding-top:12px;font-size:1.2rem}
 .big-next b{font-size:1.5rem;margin-left:.4em}

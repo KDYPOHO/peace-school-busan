@@ -123,12 +123,12 @@ function dialogueSeed(users) {
   }
   const tables = plan.tables.map(t => ({ n: t.n, topicId: t.topicId, facilitator: t.n === 1 ? me : t.uids[0] || "", scribe: t.uids.find(u => u !== me && u !== t.uids[0]) || "" }));
   const notes = {
-    1: { text: "- 분단을 상징하는 법으로 여러 법률을 예로 든 의견과, 먼저 실제 적용 사례를 살펴야 한다는 의견이 함께 나옴\n- 평화체제를 상징하는 법으로 남북관계 발전에 관한 법률의 실효성 보완 의견\n- 지역 차원의 평화 조례(부산 평화도시 조례안) 제안 2건\n- 소수 의견: 법보다 교육·교류 제도가 먼저라는 의견", at: DEMO_NOW - 2 * 60_000 },
-    2: { text: "- 북항 재개발 부지에 평화 기록관 설치 제안\n- 해양 관문 기능은 물류보다 사람 교류(크루즈·청년 교류선)가 먼저라는 의견\n- 소수 의견: 안보 시설과의 조화 검토 필요", at: DEMO_NOW - 20 * 60_000 }
+    1: { text: "○ 나온 의견\n- 분단을 상징하는 법으로 여러 법률을 예로 든 의견과, 먼저 실제 적용 사례를 살펴야 한다는 의견이 함께 나옴\n- 평화체제를 상징하는 법으로 남북관계 발전에 관한 법률의 실효성 보완 의견\n- 지역 차원의 평화 조례(부산 평화도시 조례안) 제안 2건\n○ 함께 동의한 점\n- 어려운 법 이야기는 쉬운 사례와 함께 알려야 한다는 점\n○ 다른 의견\n- 법보다 교육·교류 제도가 먼저라는 의견", at: DEMO_NOW - 2 * 60_000 },
+    2: { text: "○ 나온 의견\n- 북항 재개발 부지에 평화 기록관 설치 제안\n- 해양 관문 기능은 물류보다 사람 교류(크루즈·청년 교류선)가 먼저라는 의견\n○ 함께 동의한 점\n- 청년이 직접 오가는 교류를 먼저 늘리자는 점\n○ 다른 의견\n- 안보 시설과의 조화 검토 필요", at: DEMO_NOW - 20 * 60_000 }
   };
   const sums = {
-    1: { text: "○ 핵심 쟁점\n- 분단체제를 상징하는 법의 범위와 실제 적용 사례 확인 필요성\n○ 모인 의견\n- 평화체제 관련 법률의 실효성 보완\n- 지역 평화 조례 제안(2건)\n○ 다른 의견(소수 의견)\n- 법 제정보다 교육·교류 제도 마련이 먼저라는 의견", status: "draft", source: "ai", model: "claude-opus-5-5", flags: [], at: DEMO_NOW - 60_000, by: "demo_staff", checkedBy: "", publishedBy: "" },
-    2: { text: "○ 핵심 쟁점\n- 해양 관문의 의미를 물류와 사람 교류 중 어디에 둘지\n○ 모인 의견\n- 북항 재개발 부지 평화 기록관 설치 제안\n- 크루즈·청년 교류선 등 사람 교류 우선\n○ 다른 의견(소수 의견)\n- 안보 시설과의 조화 검토 필요", status: "published", source: "ai", model: "claude-opus-5-5", flags: [], at: DEMO_NOW - 10 * 60_000, by: "demo_staff", checkedBy: tables[1]?.facilitator || "demo_u1", publishedBy: "demo_admin" }
+    1: { text: "○ 핵심 쟁점\n- 분단체제를 상징하는 법의 범위와 실제 적용 사례 확인 필요성\n○ 모인 의견\n- 평화체제 관련 법률의 실효성 보완\n- 지역 평화 조례 제안(2건)\n○ 함께 동의한 점\n- 어려운 법 이야기는 쉬운 사례와 함께 알려야 한다는 점\n○ 다른 의견(소수 의견)\n- 법 제정보다 교육·교류 제도 마련이 먼저라는 의견", status: "draft", source: "ai", model: "claude-opus-5-5", flags: [], at: DEMO_NOW - 60_000, by: "demo_staff", checkedBy: "", publishedBy: "" },
+    2: { text: "○ 핵심 쟁점\n- 해양 관문의 의미를 물류와 사람 교류 중 어디에 둘지\n○ 모인 의견\n- 북항 재개발 부지 평화 기록관 설치 제안\n- 크루즈·청년 교류선 등 사람 교류 우선\n○ 함께 동의한 점\n- 청년이 직접 오가는 교류를 먼저 늘리자는 점\n○ 다른 의견(소수 의견)\n- 안보 시설과의 조화 검토 필요", status: "published", source: "ai", model: "claude-opus-5-5", flags: [], at: DEMO_NOW - 10 * 60_000, by: "demo_staff", checkedBy: tables[1]?.facilitator || "demo_u1", publishedBy: "demo_admin" }
   };
   // 2.1.0 의견 쪽지(이름 없이, 1번 테이블 2장)
   const others = (plan.tables[0]?.uids || []).filter(u => u !== me);

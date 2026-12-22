@@ -14,7 +14,7 @@
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { ask, combinedRequest, tableRequest } from "./prompt.mjs";
-import { summaryFlags, DIALOGUE } from "../../www/js/dialogue.js";
+import { summaryFlags, DIALOGUE, splitNote } from "../../www/js/dialogue.js";
 
 const MID_MS = 10 * 60_000;      // 토론 중 중간 정리 간격
 const QUIET_MS = 45_000;         // 메모가 멈춘 뒤 이만큼 지나면 정리(입력 중 잦은 호출 방지)
@@ -163,6 +163,14 @@ async function liveRun(client) {
 // 리허설용 가짜 AI: 메모 줄을 형식에 맞춰 옮김(외부 전송·비용 없음)
 export const offlineClient = {
   beta: { messages: { stream: req => ({ finalMessage: async () => {
+    // 세 칸 메모(2.1.0)는 칸 그대로 옮김: 동의한 점과 다른 의견이 섞이지 않게
+    const memo = /<서기_메모>\n([\s\S]*?)\n<\/서기_메모>/.exec(String(req.messages[0].content));
+    const part = memo ? splitNote(memo[1]) : null;
+    if (part && (part.agree || part.differ)) {
+      const list = (body, none) => (body ? body.split("\n").map(l => l.trim()).filter(Boolean).map(l => l.startsWith("-") ? l : "- " + l).join("\n") : none);
+      const text = `○ 모인 의견(AI 없이 옮김)\n${list(part.ideas, "- 메모에 적힌 내용 없음")}\n○ 함께 동의한 점\n${list(part.agree, "- 메모상 확인되지 않음")}\n○ 다른 의견(소수 의견)\n${list(part.differ, "- 메모에 따로 적힌 다른 의견 없음")}\n○ 진행자 확인 필요\n- 리허설용 자동 옮김이며 AI 정리가 아님`;
+      return { model: "no-ai", stop_reason: "end_turn", content: [{ type: "text", text }], usage: {} };
+    }
     const src = String(req.messages[0].content).match(/<(?:서기_메모|테이블[^>]*)>\n([\s\S]*?)\n<\//g) || [];
     const lines = src.flatMap(b => b.split("\n").slice(1, -1)).map(l => l.trim()).filter(Boolean).slice(0, 12);
     const text = `○ 모인 의견(AI 없이 옮김)\n${lines.map(l => l.startsWith("-") || l.startsWith("○") ? l : "- " + l).join("\n")}\n○ 다른 의견(소수 의견)\n- 진행자가 메모를 보고 채워 주세요\n○ 진행자 확인 필요\n- 리허설용 자동 옮김이며 AI 정리가 아님`;

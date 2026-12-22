@@ -138,6 +138,10 @@ body.doc h2{scroll-margin-top:24px}
   /* 사회적 대화(자문위원 '대화' 탭, 운영진 과정 > 사회적 대화): 문장이 긴 주제 목록과 글쓰기 칸이라 카드마다 한 줄 전체.
      본문 칸이 넉넉할 때의 2열은 840px 규칙의 [data-roomy] */
   main[data-sub="dlg"] > section,main[data-sub="dlg"] > details{grid-column:1 / -1}
+  /* 지금 할 일: 투표 주제는 두 칸, 진행 줄과 글은 왼쪽에 맞춘다. 대형 화면의 테이블 자리는 세 칸 */
+  .now-votes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .big-tables{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .checkin-row{max-width:480px}
 
   /* 목록·상세 2분할 (js/app.js가 중간·넓은 화면에서만 그린다): 왼쪽 목록 | 오른쪽 상세.
      상세 칸은 목록을 밀어도 화면에 남고, 내용이 길면 상세 칸 안에서 민다 (--pane-h는 본문 높이에 맞춰 app.js가 넣는다) */
@@ -232,9 +236,17 @@ body.doc h2{scroll-margin-top:24px}
   main[data-sub="judge"][data-roomy] > .judge-rank{grid-column:3}
   main[data-sub="judge"][data-roomy] .rank-groups{grid-template-columns:minmax(0,1fr)}
 
-  /* 사회적 대화: 안내 | 내 테이블, 서기 메모 | 정리문 확인(진행자). 서기는 메모가 한 줄 전체(.solo). 운영진은 토론 주제 | 테이블 */
-  main[data-sub="dlg"][data-roomy] > .dlg-intro.pair,main[data-sub="dlg"][data-roomy] > .dlg-mine,main[data-sub="dlg"][data-roomy] > .dlg-note,main[data-sub="dlg"][data-roomy] > .dlg-check{grid-column:auto}
+  /* 사회적 대화: 지금 할 일(한 줄 전체), 서기 메모 | 정리문 확인(진행자). 서기는 메모가 한 줄 전체(.solo)이고 세 칸을 나란히. 운영진은 토론 주제 | 테이블 */
+  main[data-sub="dlg"][data-roomy] > .dlg-note,main[data-sub="dlg"][data-roomy] > .dlg-check{grid-column:auto}
   main[data-sub="dlg"][data-roomy] > .dlg-note.solo{grid-column:1 / -1}
+  main[data-sub="dlg"][data-roomy] .dlg-note.solo .note-parts{grid-template-columns:repeat(3,minmax(0,1fr))}
+  main[data-sub="dlg"][data-roomy] .res-list.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  main[data-sub="dlg"][data-roomy] .res-list.grid > :only-child{grid-column:1 / -1}
+  /* 행사장 화면은 멀리서 보므로 창이 넓을수록 주제 글자도 커진다 */
+  .big-tables li{font-size:1.15rem;font-size:max(1.15rem,1.5vw)}
+  .big-tables li b{font-size:1.4em}
+  .big-tables.many{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .big-tables.many li{font-size:1rem;font-size:max(1rem,1.2vw)}
   main[data-sub="dlg"][data-roomy] > .dlgops-topics,main[data-sub="dlg"][data-roomy] > .dlgops-tables{grid-column:auto}
 
   /* 2분할: 목록은 조금 좁게, 상세는 넓게. 참가자는 표가 넓고 상세 칸이 좁다 */
@@ -309,7 +321,7 @@ body.doc h2{scroll-margin-top:24px}
 }
 
 /* 기기별 화면 맞춤 점검(2026. 12. 16.) 반영 (2.1.0 main에서 옮김. 화면 폭 경계는 이 파일의 600px·840px만 씀)
-   1) '대화' 탭 안내 카드 배치는 위의 .dlg-intro 규칙이 맡음. 리허설 표시 띠는 한 줄 전체로 */
+   1) 리허설 표시 띠는 한 줄 전체로 */
 main > .dlg-rehearsal{grid-column:1 / -1}
 /* 3) 중간·넓은 화면에서는 가로로 숨어 있던 칩(자주 묻는 질문·알림 구분)을 줄바꿈해 모두 보이게 */
 html[data-size="medium"] .chips.scroll,html[data-size="expanded"] .chips.scroll{flex-wrap:wrap;overflow-x:visible}

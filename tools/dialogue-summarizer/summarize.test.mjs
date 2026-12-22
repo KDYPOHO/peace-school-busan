@@ -37,3 +37,12 @@ test("AI 없이 옮기기(리허설)는 메모 줄을 형식에 맞춤", async (
   assert.match(text, /- 의견 A\n- 의견 B/);
   assert.match(text, /AI 정리가 아님/);
 });
+
+test("세 칸 메모: AI에 구분을 따르라고 알리고, AI 없이 옮길 때도 칸이 섞이지 않음", async () => {
+  const notes = "○ 나온 의견\n- 가\n○ 함께 동의한 점\n- 나\n○ 다른 의견\n- 다";
+  const r = tableRequest({ topic: "주제", notes });
+  assert.match(r.system, /'함께 동의한 점' 칸에 없는 내용을 동의한 것으로 옮기지 않음/);
+  const { text } = await ask(offlineClient, r);
+  assert.match(text, /○ 모인 의견\(AI 없이 옮김\)\n- 가\n○ 함께 동의한 점\n- 나\n○ 다른 의견\(소수 의견\)\n- 다/);
+  assert.match(text, /AI 정리가 아님/);
+});

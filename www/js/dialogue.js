@@ -109,6 +109,103 @@ export function fmtRemain(ms) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+// 토론이 이만큼 남으면 색과 글로 알림(자문위원 화면·대형 화면 공통)
+export const WARN_MS = 5 * 60_000;
+// 남은 시간에 붙는 짧은 안내(색만으로 알리지 않도록 글을 함께 씀)
+export function timeCue(ms) {
+  if (ms == null) return "";
+  if (ms <= 0) return "토론 시간이 끝났어요";
+  if (ms > WARN_MS) return "";
+  const min = Math.ceil(ms / 60_000);
+  return min > 1 ? `${min}분 안에 이야기를 모아 주세요` : "곧 끝나요. 마무리해 주세요";
+}
+// 토론 다음 순서(대형 화면): 행사 시간표에서 토론 바로 뒤 항목
+export function nextAfterDiscussion(program) {
+  const items = (PROGRAMS[program] || PROGRAMS["3h"]).items;
+  const i = items.findIndex(x => x[2] === "discussion");
+  return i >= 0 && items[i + 1] ? items[i + 1][0] : "";
+}
+
+// ───────── 서기 메모 세 칸 ─────────
+// 저장 형식은 그대로 글 하나(tableNotes.text, 보안 규칙·AI 정리·결과보고서와 이어짐). 칸 이름을 '○ 나온 의견'처럼 한 줄로 넣어 나누고 합침
+export const NOTE_PARTS = [
+  { key: "ideas", label: "나온 의견", hint: "예: 청년 교류선을 늘리자는 제안" },
+  { key: "agree", label: "함께 동의한 점", hint: "예: 사람 교류가 먼저라는 데 모두 동의함" },
+  { key: "differ", label: "다른 의견", hint: "예: 안보 시설과의 조화를 먼저 보자는 의견" }
+];
+const NOTE_HEAD = /^\s*(?:[○●■◇-]\s*)?(나온 의견|함께 동의한 점|다른 의견)(?:\s*\(소수 의견\))?\s*:?\s*$/;
+// 칸 이름이 없는 예전 메모는 모두 '나온 의견'에 둠(앱이 동의·반대를 짐작하지 않음)
+export function splitNote(text = "") {
+  const out = { ideas: [], agree: [], differ: [] };
+  let key = "ideas";
+  for (const line of String(text).split("\n")) {
+    const m = NOTE_HEAD.exec(line);
+    if (m) { key = NOTE_PARTS.find(p => p.label === m[1]).key; continue; }
+    out[key].push(line);
+  }
+  const tidy = lines => trimNote(lines.join("\n"));
+  return { ideas: tidy(out.ideas), agree: tidy(out.agree), differ: tidy(out.differ) };
+}
+export function joinNote(parts = {}) {
+  return NOTE_PARTS.map(p => [p.label, trimNote(parts[p.key])]).filter(([, body]) => body).map(([label, body]) => `○ ${label}\n${body}`).join("\n");
+}
+const trimNote = v => String(v || "").replace(/^(?:[ \t]*\n)+/, "").replace(/\s+$/, "");
+
+// ───────── 정리문을 카드로 보기 ─────────
+// 정리문(글)에서 '○ 함께 동의한 점', '○ 다른 의견'을 꺼냄. 동의한 점 항목이 없으면 '모인 의견'을 그 이름 그대로 보여 줌(동의로 바꿔 부르지 않음)
+export function summaryCard(text = "") {
+  const parts = {};
+  let key = "";
+  for (const raw of String(text).split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (/^[○●■◇]/.test(line)) {
+      const name = line.replace(/^[○●■◇]\s*/, "");
+      key = /^함께 동의/.test(name) ? "agree" : /^다른 의견/.test(name) ? "differ" : /^모인 의견/.test(name) ? "gathered" : /공통으로 나온 의견/.test(name) ? "common" : "other";
+      parts[key] = parts[key] || [];
+      continue;
+    }
+    if (key) parts[key].push(line.replace(/^[-·•]\s*/, ""));
+  }
+  const some = k => parts[k] && parts[k].some(Boolean) ? parts[k].filter(Boolean) : null;
+  const agree = some("agree"), gathered = some("gathered"), common = some("common"), differ = some("differ");
+  if (!agree && !gathered && !common && !differ) return null;
+  const left = agree ? ["함께 동의한 점", agree] : common ? ["공통으로 나온 의견", common] : ["모인 의견", gathered || []];
+  return { left: { label: left[0], items: left[1] }, differ: differ || [] };
+}
+
+// ───────── 지금 할 일(자문위원 '대화' 탭) ─────────
+export const DLG_STEPS = ["입장", "투표", "토론", "결과"];
+// 단계·역할을 보고 할 일 하나를 고름. go: 단추가 데려갈 곳(없으면 기다리는 때), step: 진행 줄의 자리
+export function dialogueNow({ phase = "setup", topics = 0, checkedIn = false, voted = false, table = 0, role = "", summaryStatus = "", surveyed = false, published = 0 } = {}) {
+  const checkin = (title, step) => ({ key: "checkin", step, title, text: "행사장 대형 화면의 QR을 찍거나 4자리 입장 코드를 넣어 주세요. 입장한 분만 테이블에 배정돼요." });
+  if (!topics) return { key: "wait", step: 0, title: "주제를 준비하고 있어요", text: "운영진이 주제를 올리면 여기에서 알려 드려요." };
+  if (phase === "voting") {
+    if (!voted) return { key: "vote", step: 1, title: "투표할 차례예요", text: `함께 이야기하고 싶은 주제 ${DIALOGUE.pick}개를 골라 주세요.` };
+    if (!checkedIn) return checkin("투표했어요. 입장도 확인해 주세요", 0);
+    return { key: "voted", step: 1, title: "투표했어요", text: "투표가 마감되면 결과와 내 테이블을 알려 드려요." };
+  }
+  if (phase === "closed") {
+    if (table) return { key: "seat", step: 2, title: `${table}번 테이블로 가 주세요`, text: "자리에 앉아 주제를 읽어 두세요. 곧 토론을 시작해요." };
+    if (!checkedIn) return checkin("입장을 확인해 주세요", 0);
+    return { key: "seating", step: 2, title: "테이블을 정하고 있어요", text: "자리가 정해지면 여기에 번호가 보여요." };
+  }
+  if (phase === "discussion") {
+    if (!table) return { key: "lost", step: 2, title: "현장 운영진을 찾아 주세요", text: "아직 배정된 테이블이 없어요. 운영진이 자리를 안내해 드려요." };
+    if (role === "scribe") return { key: "write", step: 2, title: "나온 이야기를 적어 주세요", text: "세 칸에 요점만 적으면 저절로 저장돼요.", go: "note", button: "메모 적기" };
+    if (role === "facilitator") return { key: "lead", step: 2, title: "고르게 말하도록 이끌어 주세요", text: "말하지 못한 분이 있는지, 이름 없이 온 쪽지가 있는지 살펴 주세요.", go: "note", button: "메모와 쪽지 보기" };
+    return { key: "talk", step: 2, title: "우리 테이블에서 이야기해요", text: "말로 꺼내기 어려운 의견은 이름 없이 쪽지로 보낼 수 있어요.", go: "opinion", button: "이름 없이 쪽지 보내기" };
+  }
+  if (phase === "done") {
+    if (role === "facilitator" && summaryStatus === "draft") return { key: "check", step: 3, title: "정리문을 확인해 주세요", text: "확인을 마치면 운영진이 승인한 뒤 모두에게 공개돼요.", go: "check", button: "정리문 확인하기" };
+    if (table && !surveyed) return { key: "survey", step: 3, title: "오늘 토론은 어떠셨어요?", text: `${DLG_SURVEY.length}문항, 1분이면 돼요. 이름 없이 평균으로만 쓰여요.`, go: "survey", button: "만족도 조사 하기" };
+    if (published) return { key: "result", step: 3, title: "정리 결과가 나왔어요", text: "테이블마다 동의한 점과 다른 의견을 나란히 볼 수 있어요.", go: "result", button: "결과 보기" };
+    return { key: "wrap", step: 3, title: "결과를 정리하고 있어요", text: "진행자 확인과 운영진 승인을 거친 뒤 여기에 공개돼요." };
+  }
+  if (!checkedIn) return checkin("입장을 확인해 주세요", 0);
+  return { key: "ready", step: 1, title: "입장했어요", text: "곧 투표가 열려요. 그동안 주제를 읽어 보세요.", go: "topics", button: "주제 미리 보기" };
+}
+
 // 공개 전 자동 점검(표시만): 연락처·전자우편·정당명·실명 추정 표현
 const PARTY = /(더불어민주당|민주당|국민의힘|조국혁신당|개혁신당|진보당|정의당|기본소득당|사회민주당|녹색당)/g;
 export function summaryFlags(text = "") {

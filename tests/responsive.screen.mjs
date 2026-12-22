@@ -1541,9 +1541,9 @@ for (const engine of engines) {
 
   // 사회적 대화(2.0.0): 자문위원 '대화' 탭과 운영진 '과정 > 사회적 대화'.
   // 문장이 긴 주제 목록과 글쓰기 칸이라 본문 칸이 좁으면 카드마다 한 줄 전체를 쓰고, 본문 칸이 넉넉하면(약 1,100px 이상의 창)
-  // 안내 | 내 테이블, 서기 메모 | 정리문 확인(진행자)으로 놓는다. 운영진은 토론 주제 | 테이블.
+  // 서기 메모 | 정리문 확인(진행자)으로 놓는다. 맨 위 '지금 할 일'과 맨 아래 접어 둔 안내는 늘 한 줄 전체. 운영진은 토론 주제 | 테이블.
   test(`${engine}: 사회적 대화는 단계와 역할마다 빈 칸 없이 놓인다 (자문위원)`, async () => {
-    const PARTS = { intro: ':scope > .dlg-intro', mine: ':scope > .dlg-mine', note: ':scope > .dlg-note', check: ':scope > .dlg-check', chosen: ':scope > .dlg-chosen', result: ':scope > .dlg-result', program: ':scope > .dlg-program' };
+    const PARTS = { now: ':scope > .dlg-now', note: ':scope > .dlg-note', check: ':scope > .dlg-check', opinion: ':scope > .dlg-opinion', result: ':scope > .dlg-result', more: ':scope > .dlg-more' };
     for (const [width, height] of LAYOUT_SIZES) {
       const screen = { width, height, key: `${width}x${height}`, size: sizeClass(width) };
       const compact = screen.size === 'compact';
@@ -1569,35 +1569,55 @@ for (const engine of engines) {
           assert.equal(d.roomy, roomy, `${where}: 본문 칸 ${d.bodyWidth}px일 때 넉넉한 창 표시`);
           const full = (box, name) => { assert.ok(box, `${where}: ${name} 카드가 있어야 함`); if (!compact) near(box.w, d.bodyWidth, `${where}: ${name} 카드는 한 줄 전체`, 2); };
           const seated = ['closed', 'discussion', 'done'].includes(phase);
-          assert.equal(!!d.mine, seated, `${where}: 내 테이블 카드는 투표를 마감한 뒤에만`);
+          full(d.now, '지금 할 일'); full(d.more, '주제와 안내');
+          assert.equal(await page.locator('.dlg-now .now-seat').count(), seated && kind !== 'none' ? 1 : 0, `${where}: 내 테이블 번호는 배정된 뒤에만`);
+          assert.equal(await page.locator('.now-steps [aria-current="step"]').count(), phase === 'done' ? await page.locator('.now-steps .now').count() : 1, `${where}: 순서에서 지금 단계는 하나`);
+          // 할 일 단추는 하나뿐이고 손가락으로 누를 만큼 크다. 시간표와 안내는 접혀 있다
+          const go = await page.evaluate(() => [...document.querySelectorAll('.dlg-now .btn')].map(el => el.getBoundingClientRect().height));
+          assert.ok(go.length <= 1 && go.every(h => h >= 44), `${where}: 지금 할 일의 단추 ${go.length}개, 높이 ${go}`);
+          assert.equal(await page.locator('.dlg-more details[open]').count(), 0, `${where}: 시간표와 안내는 접어 둠`);
           assert.equal(!!d.note, kind === 'facilitator' || kind === 'scribe', `${where}: 서기 메모는 진행자와 서기에게만`);
           assert.equal(!!d.check, kind === 'facilitator', `${where}: 정리문 확인은 진행자에게만`);
-          if (seated) {
-            if (roomy) { sameTop(d.intro, d.mine, `${where}: 안내와 내 테이블의 위쪽 끝선`); leftOf(d.intro, d.mine, `${where}: 안내 | 내 테이블`); }
-            else { above(d.intro, d.mine, `${where}: 안내 아래에 내 테이블`); full(d.intro, '안내'); full(d.mine, '내 테이블'); }
-            full(d.chosen, '토론 주제 확정'); full(d.result, '정리 결과');
-          } else full(d.intro, '안내');
+          assert.equal(!!d.opinion, kind !== 'none' && ['discussion', 'done'].includes(phase), `${where}: 의견 쪽지는 토론이 시작된 뒤 내 테이블에서`);
+          if (phase === 'done') full(d.result, '정리 결과');
           if (d.note && d.check) {
             if (roomy) { sameTop(d.note, d.check, `${where}: 서기 메모와 정리문 확인의 위쪽 끝선`); leftOf(d.note, d.check, `${where}: 서기 메모 | 정리문 확인`); }
             else { above(d.note, d.check, `${where}: 서기 메모 아래에 정리문 확인`); full(d.note, '서기 메모'); full(d.check, '정리문 확인'); }
           } else if (d.note) full(d.note, '서기 메모');
-          full(d.program, '행사 시간표');
+          // 서기 메모 세 칸: 나온 의견 · 함께 동의한 점 · 다른 의견. 남은 시간과 이름 없는 쪽지가 같은 화면에 있다
+          if (d.note) {
+            const boxes = await page.evaluate(() => [...document.querySelectorAll('.dlg-note [data-note]')].map(el => { const q = el.getBoundingClientRect(), c = el.closest('.card').getBoundingClientRect(); return { inside: q.left >= c.left && q.right <= c.right, x: Math.round(q.left), y: Math.round(q.top), w: Math.round(q.width), h: Math.round(q.height) }; }));
+            assert.equal(boxes.length, 3, `${where}: 서기 메모는 세 칸`);
+            assert.ok(boxes.every(q => q.inside && q.h >= 80 && q.w >= 160), `${where}: 메모 칸 크기 ${JSON.stringify(boxes)}`);
+            assert.equal(await page.locator('.dlg-note #slipCount').count(), 1, `${where}: 쪽지 수가 메모와 같은 카드에 있어야 함`);
+          }
           await shoot(page, engine, screen, `대화-${phase}-${kind}`);
 
           // 서기 메모: 쓰던 글은 회전·창 크기 변경으로 화면 단계가 바뀌어도 남는다 (다시 불러오지 않는다)
           if (kind === 'scribe') {
             const memo = '- 화면을 돌려도 남아야 하는 메모';
-            await page.locator('#noteText').fill(memo);
+            await page.locator('#note_ideas').fill(memo);
             await page.evaluate(() => { window.__sameDocument = true; });
             for (const [w, h] of [[1180, 820], [744, 1133], [390, 844], [width, height]]) {
               await page.setViewportSize({ width: w, height: h });
               await page.waitForFunction(expected => document.documentElement.dataset.size === expected, sizeClass(w));
               await settle(page);
-              assert.equal(await page.locator('#noteText').inputValue(), memo, `${where}: ${w}x${h}로 바꾼 뒤에도 쓰던 메모가 남아야 함`);
+              assert.equal(await page.locator('#note_ideas').inputValue(), memo, `${where}: ${w}x${h}로 바꾼 뒤에도 쓰던 메모가 남아야 함`);
               assert.equal(await page.evaluate(() => window.__sameDocument), true, `${where}: 다시 불러오지 않아야 함`);
             }
             await page.locator('#noteSave').click();
-            await page.waitForFunction(() => /^저장 /.test(document.querySelector('#noteState').textContent));
+            await page.waitForFunction(() => /저장됨/.test(document.querySelector('#noteState').textContent));
+          }
+          // 정리 결과: 함께 동의한 점과 다른 의견이 나란히, 전체·주제별·내 테이블로 나눠 본다
+          if (phase === 'done' && kind === 'member' && d.result) {
+            for (const view of ['topic', 'mine', 'all']) {
+              await page.locator(`[data-dlg-view="${view}"]`).click();
+              assert.equal(await page.locator(`[data-dlg-view="${view}"]`).getAttribute('aria-pressed'), 'true', `${where}: 결과 보기 ${view}`);
+              await look(` 결과 ${view}`);
+            }
+            const two = await page.evaluate(() => { const c = document.querySelector('.res-two'); if (!c) return null; const [q, z] = [...c.children].map(el => el.getBoundingClientRect()); return { top: Math.abs(q.top - z.top), gap: z.left - q.right }; });
+            assert.ok(two && two.top <= 1 && two.gap >= 0, `${where}: 동의한 점 | 다른 의견 ${JSON.stringify(two)}`);
+            assert.match(await page.locator('.dlg-result').innerText(), /기관/, `${where}: 기관 입장이 아니라는 안내`);
           }
           // 투표: 선택 주제를 정해진 수만큼 고르면 단추가 켜지고, 보낸 뒤에는 '투표 완료'로 바뀐다
           if (phase === 'voting') {
@@ -1613,7 +1633,7 @@ for (const engine of engines) {
             assert.equal(await page.locator('[data-vote]:not(:checked):not(:disabled)').count(), 0, `${where}: 다 고르면 나머지는 고를 수 없어야 함`);
             await look(' 고른 뒤');
             await page.locator('#voteBtn').click();
-            await page.locator('main#view h2', { hasText: '투표 완료' }).waitFor();
+            await page.locator('main#view h2', { hasText: '투표했어요' }).waitFor();
             await look(' 투표 뒤');
           }
         }
@@ -1653,7 +1673,7 @@ for (const engine of engines) {
         await page.locator('#dlgScreen').click();
         await page.locator('.sheet .dlg-big').waitFor();
         const big = await page.evaluate(() => {
-          const sheet = document.querySelector('.sheet'), b = sheet.getBoundingClientRect(), time = sheet.querySelector('.dlg-bigtime');
+          const sheet = document.querySelector('.sheet'), b = sheet.getBoundingClientRect(), time = sheet.querySelector('.big-clock [data-dlg-timer]');
           return { x: b.left, y: b.top, right: b.right, bottom: b.bottom, full: sheet.classList.contains('full'), time: time ? time.textContent.trim() : '', font: time ? parseFloat(getComputedStyle(time).fontSize) : 0, timeRight: time ? time.getBoundingClientRect().right : 0 };
         });
         assert.ok(big.x >= 0 && big.y >= 0 && big.right <= width && big.bottom <= height, `${where} 대형 화면: 창이 화면 안에 있어야 함`);
@@ -1661,6 +1681,12 @@ for (const engine of engines) {
         assert.ok(big.font >= 64 && big.timeRight <= big.right, `${where} 대형 화면: 남은 시간 글자 ${big.font}px (64px 이상, 창 안)`);
         if (compact) near(big.bottom, height, `${where} 대형 화면: 좁은 화면은 아래에서 올라오는 창`);
         else assert.ok(big.full && big.right - big.x >= width - 60 && big.bottom - big.y >= height - 60, `${where} 대형 화면: 화면 가득 창 (${Math.round(big.right - big.x)}x${Math.round(big.bottom - big.y)})`);
+        // 테이블 번호와 주제, 다음 순서가 함께 보이고 옆으로 넘치지 않는다
+        const board = await page.evaluate(() => {
+          const sheet = document.querySelector('.sheet'), box = sheet.getBoundingClientRect(), body = document.querySelector('#bigBody');
+          return { tables: body.querySelectorAll('.big-tables > *').length, next: body.querySelector('.big-next')?.textContent.trim() || '', over: [...body.querySelectorAll('*')].filter(el => el.getBoundingClientRect().right > box.right + 1).length, hot: !!body.querySelector('.big-clock.hot') };
+        });
+        assert.ok(board.tables >= 6 && board.next && !board.over && !board.hot, `${where} 대형 화면: 테이블·다음 순서 ${JSON.stringify(board)}`);
         await shoot(page, engine, screen, '과정-사회적 대화-대형 화면');
         await page.locator('#sclose').click();
         await page.locator('.sheet').waitFor({ state: 'detached' });

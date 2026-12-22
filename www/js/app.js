@@ -17,7 +17,7 @@ import { initCompat, refreshCompat } from "./compat.js";
 import { watchSize } from "./layout.js";
 import { RELEASE } from "./release.js";
 import { overdueQuestions, weeklySummary, purgeNotice, AUDIT_LABEL, ERROR_LIMIT, QUESTION_OVERDUE_H, eventNoticeDrafts, parseLectureForm } from "./ops.js";
-import { fromPairs, DIALOGUE, PHASE_LABEL, PROGRAMS, programMinutes, programSchedule, isDialogueMember, sortTopics, tallyVotes, pickTopics, planTables, remainingMs, fmtRemain, summaryFlags, SUMMARY_NOTICE, AI_NOTICE, OPINION, DLG_SURVEY, REHEARSAL_NOTICE, surveyAverages, dialogueReport, tableForecast, checkinCodeOk } from "./dialogue.js";
+import { fromPairs, DIALOGUE, PHASE_LABEL, PROGRAMS, programMinutes, programSchedule, isDialogueMember, sortTopics, tallyVotes, pickTopics, planTables, remainingMs, fmtRemain, summaryFlags, SUMMARY_NOTICE, AI_NOTICE, OPINION, DLG_SURVEY, REHEARSAL_NOTICE, surveyAverages, dialogueReport, tableForecast, checkinCodeOk, WARN_MS, timeCue, nextAfterDiscussion, NOTE_PARTS, splitNote, joinNote, summaryCard, DLG_STEPS, dialogueNow } from "./dialogue.js";
 import { initI18n, langChips, toHelperQuery, currentLang } from "./i18n.js";
 import { privacyHtml, termsHtml, permissionsHtml, consentTable, CONSENT_REQUIRED, CONSENT_OPTIONAL, CONSENT_PHOTO } from "./legal.js";
 
@@ -561,7 +561,7 @@ function animateIn(root) {
   if (RM) return;
   root.querySelectorAll("[data-count]").forEach(el => {
     const to = +el.dataset.count, suf = el.dataset.suf || "", t0 = performance.now();
-    const step = t => { const k = Math.min(1, (t - t0) / 800), e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(to * e).toLocaleString("ko-KR") + suf; if (k < 1) requestAnimationFrame(step); };
+    const step = t => { const k = Math.max(0, Math.min(1, (t - t0) / 800)), e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(to * e).toLocaleString("ko-KR") + suf; if (k < 1) requestAnimationFrame(step); };
     requestAnimationFrame(step);
   });
 }
@@ -1470,7 +1470,7 @@ const VIEWS = {
     const who = q => { const u = S.users.find(x => x.uid === q.uid); return esc(u ? u.name + " · " + u.no : "참가자"); };
     const article = q => {
       const sending = S.answerSending.has(q.id);
-      return `<article class="li"><div class="body"><div class="small muted">${who(q)} · ${fmtTime(q.at)}</div><div class="inquiry-text" data-noi18n>${esc(q.text)}</div>${q.answer ? inquiryReply(q) : `<form class="form inquiry-reply" data-ans="${esc(q.id)}"><label class="f">답변<textarea rows="3" maxlength="500" required>${esc(S.answerDrafts[q.id])}</textarea></label><p class="err" role="alert" ${S.answerErrors[q.id] ? "" : "hidden"}>${esc(S.answerErrors[q.id])}</p><button class="btn" type="submit" ${sending ? "disabled" : ""}>${sending ? "보내는 중…" : S.answerErrors[q.id] ? "다시 보내기" : "답변 보내기"}</button></form>`}</div></article>`;
+      return `<article class="li"><div class="body"><div class="small muted">${who(q)} · ${fmtTime(q.at)}</div><div class="inquiry-text" data-noi18n>${esc(q.text)}</div>${q.answer ? inquiryReply(q) : `<form class="form inquiry-reply" data-ans="${esc(q.id)}"><label class="f">답변<textarea rows="3" maxlength="500" required>${esc(S.answerDrafts[q.id])}</textarea></label><p class="err" role="alert" ${S.answerErrors[q.id] ? "" : "hidden"}>${esc(S.answerErrors[q.id])}</p><button class="btn" data-send-ans="${esc(q.id)}" type="submit" ${sending ? "disabled" : ""}>${sending ? "보내는 중…" : S.answerErrors[q.id] ? "다시 보내기" : "답변 보내기"}</button></form>`}</div></article>`;
     };
     const none = `<p class="small muted">${S.helpFilter === "open" ? "답변을 기다리는 문의가 없어요." : "답변한 문의가 없어요."}</p>`;
     const inbox = `
@@ -2612,70 +2612,49 @@ const myTableRole = () => { const t = myTableRow(); return !t ? "" : t.facilitat
 const SUMMARY_STATUS = { draft: ["초안", "p-mute"], checked: ["진행자 확인", "p-warn"], published: ["공개", "p-ok"] };
 const sumPill = x => x ? `<span class="pill ${SUMMARY_STATUS[x.status]?.[1] || "p-mute"}">${SUMMARY_STATUS[x.status]?.[0] || x.status}</span>` : '<span class="pill p-mute">정리 전</span>';
 const phasePill = () => `<span class="pill ${S.dlg.phase === "voting" || S.dlg.phase === "discussion" ? "p-gold" : S.dlg.phase === "done" ? "p-ok" : "p-mute"}">${PHASE_LABEL[S.dlg.phase] || ""}</span>`;
+const hot = ms => ms != null && ms <= WARN_MS;
+const timerB = (cls = "", id = "") => { const ms = remainingMs(S.dlg.startAt); return `<b${id ? ` id="${id}"` : ""} class="${cls}${hot(ms) ? " warn" : ""}" data-dlg-timer>${fmtRemain(ms)}</b>`; };
 const timerHtml = id => S.dlg.phase === "discussion" && S.dlg.startAt
-  ? `<div class="dlg-timer" role="timer" aria-live="off"><span class="small muted">토론 남은 시간</span><b id="${id}" data-dlg-timer>${fmtRemain(remainingMs(S.dlg.startAt))}</b></div>` : "";
+  ? `<div class="dlg-timer" role="timer" aria-live="off"><span class="small muted">토론 남은 시간<em data-dlg-cue>${timeCue(remainingMs(S.dlg.startAt))}</em></span>${timerB("", id)}</div>` : "";
 // 1초마다 타이머 글자만 바꿈(화면 전체를 다시 그리지 않아 입력 중에도 끊기지 않음)
 setInterval(() => {
   const els = $$("[data-dlg-timer]"); if (!els.length) return;
   const ms = remainingMs(S.dlg.startAt);
-  els.forEach(el => { el.textContent = fmtRemain(ms); el.classList.toggle("warn", ms != null && ms <= 5 * 60_000); });
+  els.forEach(el => { el.textContent = fmtRemain(ms); el.classList.toggle("warn", hot(ms)); });
+  $$("[data-dlg-cue]").forEach(el => { const t = timeCue(ms); if (el.textContent !== t) el.textContent = t; });
+  $$(".dlg-timer,.big-clock").forEach(el => el.classList.toggle("hot", hot(ms)));
   if (ms === 0 && !S._dlgEndToast) { S._dlgEndToast = true; toast("토론 시간 30분이 끝났어요"); }
-  if (ms != null && ms <= 5 * 60_000 && ms > 0 && !S._dlg5Toast) { S._dlg5Toast = true; toast("토론이 5분 남았어요"); }
+  if (ms != null && ms <= WARN_MS && ms > 0 && !S._dlg5Toast) { S._dlg5Toast = true; toast("토론이 5분 남았어요"); }
 }, 1000);
 const topicList = (list, mark = () => "") => `<div class="list">${list.map(t => `<div class="li"><div class="dot">${t.kind === "fixed" ? "고정" : "선택"}</div><div class="body"><div class="k" data-noi18n>${esc(t.title)}</div>${t.note ? `<div class="small muted" data-noi18n>${esc(t.note)}</div>` : ""}${mark(t)}</div></div>`).join("")}</div>`;
 const tallyBars = (ids, big) => {
   const max = Math.max(1, ...ids.map(id => S.dlg.tally?.[id] || S.liveTally?.[id] || 0));
   return `<div class="bars${big ? " big" : ""}">${ids.map(id => { const v = S.dlg.tally?.[id] ?? S.liveTally?.[id] ?? 0; return `<div class="bar-row"><span class="small" data-noi18n>${esc(topicTitle(id))}</span><div class="bar"><i style="width:${v / max * 100}%"></i></div><b>${v}</b></div>`; }).join("")}</div>`;
 };
-const programCard = () => `<details class="card dlg-program"><summary><b>행사 시간표(안) · ${PROGRAMS[S.dlg.program]?.label || "3시간"}</b></summary><ol class="timeline small" style="margin-top:10px">${programSchedule(S.dlg.program, "13:00").map(r => `<li><b>${r.from}~${r.to}</b> ${esc(r.title)}${r.tag ? ' <span class="pill p-gold">30분</span>' : ""}</li>`).join("")}</ol><p class="small muted" style="margin:6px 0 0">시작 13:00 기준 예시예요. 실제 시각은 공지를 따라 주세요.</p></details>`;
+const programLabel = () => PROGRAMS[S.dlg.program]?.label || "3시간";
+const programBody = () => `<ol class="timeline small" style="margin-top:10px">${programSchedule(S.dlg.program, "13:00").map(r => `<li><b>${r.from}~${r.to}</b> ${esc(r.title)}${r.tag ? ' <span class="pill p-gold">30분</span>' : ""}</li>`).join("")}</ol><p class="small muted" style="margin:6px 0 0">시작 13:00 기준 예시예요. 실제 시각은 공지를 따라 주세요.</p>`;
+const programCard = () => `<details class="card dlg-program"><summary><b>행사 시간표(안) · ${programLabel()}</b></summary>${programBody()}</details>`;
+// 접어 두는 줄. 화면을 다시 그려도 펼친 채로 남음(S.folds)
+const fold = (key, title, right, body, cls = "") => `<details class="dlg-fold${cls ? " " + cls : ""}" data-fold="${key}" ${S.folds[key] ? "open" : ""}><summary><b>${title}</b>${right ? `<span class="small muted">${right}</span>` : ""}</summary><div class="fold-body">${body}</div></details>`;
 // 2.1.0 리허설 표시: 모든 사회적 대화 화면 맨 위
 const rehearsalBar = () => S.dlg.rehearsal ? `<p class="dlg-rehearsal" role="status">${esc(REHEARSAL_NOTICE)}</p>` : "";
 const slipList = list => list.length ? `<div class="list">${list.map(o => { const f = summaryFlags(o.text); return `<div class="li"><div class="body"><div class="dlg-sum small" data-noi18n>${esc(o.text).replace(/\n/g, "<br>")}</div>${f.length ? `<div class="small" style="color:var(--bad)">자동 점검: ${esc(f.join(" · "))}</div>` : ""}</div></div>`; }).join("")}</div>` : '<p class="small muted" style="margin:0">아직 받은 쪽지가 없어요.</p>';
 const summaryBody = x => `<div class="dlg-sum" data-noi18n>${esc(x.text).replace(/\n/g, "<br>")}</div><p class="small muted" style="margin:8px 0 0">${x.source === "ai" ? esc(AI_NOTICE) + " · " : ""}${esc(SUMMARY_NOTICE)}</p>`;
 
 Object.assign(VIEWS, {
-  // 자문위원 화면
+  // 자문위원 화면: 맨 위에 '지금 할 일' 하나만 크게, 그 아래 역할에 맞는 칸, 주제·안내·시간표는 접어 둠
   dlg() {
-    const st = S.dlg, fixed = sortTopics(S.topics).filter(t => t.kind === "fixed"), choice = sortTopics(S.topics).filter(t => t.kind === "choice");
-    const seated = ["closed", "discussion", "done"].includes(st.phase) && S.topics.length > 0;
-    const head = `${rehearsalBar()}<section class="card dlg-intro${seated ? " pair" : ""}">${cardH("사회적 대화", phasePill())}<p class="small muted" style="margin:0">고정 주제 ${fixed.length}개와 현장 투표로 고른 선택 주제 ${DIALOGUE.pick}개를 테이블별로 동시에 ${DIALOGUE.minutes}분 토론해요. 한 분은 한 테이블에만 앉아요.</p>${myTableRow() ? "" : timerHtml("dlgTimerP")}</section>`;
-    if (!S.topics.length) return head + `<section class="card">${empty("chat", "주제를 준비하고 있어요", "운영진이 주제를 올리면 여기에 보여요.")}</section>${programCard()}`;
-    let body = "";
-    // 2.1.0 입장 확인: 자리가 정해진 뒤(마감)에는 안내 | 내 테이블 두 칸 다음 줄에 둔다 (넓은 화면에서 두 칸이 떨어지지 않게)
-    let checkin = "";
-    if (["setup", "voting", "closed"].includes(st.phase)) checkin = S.myCheckin
-      ? `<section class="card">${cardH("현장 입장", `<span class="pill p-ok">${ic("check")}입장 확인</span>`)}<p class="small muted" style="margin:0">입장이 확인됐어요. 테이블 배정에 들어가요.</p></section>`
-      : `<section class="card">${cardH("현장 입장 확인")}<p class="small muted" style="margin:0 0 8px">행사장에 오시면 대형 화면의 QR을 찍거나 4자리 입장 코드를 넣어 주세요. 입장한 분만 테이블에 배정돼요.</p>
-        <div class="row" style="gap:8px"><input id="ciCode" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="입장 코드 4자리" placeholder="0000" value="${esc(S.ciDraft ?? checkinParam)}" style="flex:1;min-width:0;font-size:1.2rem;letter-spacing:.3em;text-align:center;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface)"><button class="btn" id="ciBtn">입장 확인</button></div></section>`;
-    if (!seated) body += checkin;
-    if (st.phase === "setup") body += `<section class="card">${cardH("토론 주제(안)")}${topicList([...fixed, ...choice])}<p class="small muted" style="margin:10px 0 0">선택 주제 ${choice.length}개 중 ${DIALOGUE.pick}개는 행사 당일 투표로 정해요.</p></section>`;
-    if (st.phase === "voting") {
-      const pick = S.dlgPick || [];
-      body += S.myVote ? `<section class="card">${cardH("투표 완료", `<span class="pill p-ok">${ic("check")}1인 1회</span>`)}${topicList(S.myVote.map(topicById).filter(Boolean))}<p class="small muted" style="margin:10px 0 0">결과는 투표가 마감된 뒤에 보여요.</p></section>`
-        : `<section class="card">${cardH(`선택 주제 ${DIALOGUE.pick}개 고르기`, `<span class="pill p-warn">${pick.length} / ${DIALOGUE.pick}</span>`)}
-          <div class="list" role="group" aria-label="선택 주제">${choice.map(t => `<label class="li check-li"><input type="checkbox" data-vote="${esc(t.id)}" ${pick.includes(t.id) ? "checked" : ""} ${!pick.includes(t.id) && pick.length >= DIALOGUE.pick ? "disabled" : ""}><div class="body"><div class="k" data-noi18n>${esc(t.title)}</div></div></label>`).join("")}</div>
-          <button class="btn block" id="voteBtn" style="margin-top:12px" ${pick.length === DIALOGUE.pick && !S.voteSending ? "" : "disabled"}>${S.voteSending ? "보내는 중…" : `${DIALOGUE.pick}개로 투표하기`}</button>
-          <p class="small muted" style="margin:8px 0 0">한 번 보내면 바꿀 수 없어요. 고정 주제 ${fixed.length}개는 투표 없이 토론해요.</p></section>`;
-    }
+    const st = S.dlg, t = myTableRow(), role = myTableRole(), now = nowState();
+    let body = `${rehearsalBar()}${nowCard(now)}`;
     if (["closed", "discussion", "done"].includes(st.phase)) {
-      const t = myTableRow(), role = myTableRole();
-      body += t ? `<section class="card dlg-mine">${cardH(`내 테이블 ${t.n}번`, role ? `<span class="pill p-gold">${role === "facilitator" ? "진행자" : "서기"}</span>` : "")}<p class="k" style="margin:0 0 6px" data-noi18n>${esc(topicTitle(t.topicId))}</p>${timerHtml("dlgTimerT")}
-          <ul class="small muted" style="margin:8px 0 0;padding-left:1.1em"><li>토론 ${DIALOGUE.minutes}분 동안 이 테이블에만 있어요(중간 이동 없음).</li><li>서로 존중하고, 발언 기회를 고르게 나눠요.</li><li>메모와 정리에는 발언자 이름·소속을 적지 않아요.</li></ul></section>`
-        : `<section class="card dlg-mine">${empty("users", st.phase === "closed" ? "테이블을 배정하고 있어요" : "배정된 테이블이 없어요", "현장 운영진에게 말씀해 주세요.")}</section>`;
-      body += checkin;
       if (role) body += noteCard(t.n, role);
       // 진행자는 서기 메모 | 정리문 확인이 두 칸으로 붙어 있게, 의견 쪽지는 그 다음 줄에
       if (role === "facilitator") body += mySummaryCard(t.n);
-      if (t && ["discussion", "done"].includes(st.phase)) body += opinionCard(t.n);
-      if (role) body += `<section class="card">${cardH("우리 테이블 의견 쪽지", `<span class="small muted">${(S.opinions[t.n] || []).length}건</span>`)}<p class="small muted" style="margin:0 0 8px">이름 없이 온 쪽지예요. 메모·정리문에 참고하고, 비방·개인정보는 옮기지 않아요.</p>${slipList(S.opinions[t.n] || [])}</section>`;
-      if (st.phase === "done" && t) body += S.myDlgSurvey
-        ? `<section class="card">${cardH("만족도 조사", `<span class="pill p-ok">${ic("check")}응답 완료</span>`)}<p class="small muted" style="margin:0">응답해 주셔서 고마워요.</p></section>`
-        : `<section class="card">${cardH("만족도 조사", '<span class="pill p-warn">1분</span>')}<p class="small muted" style="margin:0 0 10px">${DLG_SURVEY.length}문항이에요. 이름 없이 평균으로만 쓰여요.</p><button class="btn block" id="dlgSurveyBtn">응답하기</button></section>`;
-      body += `<section class="card dlg-chosen">${cardH("토론 주제 확정", `<span class="small muted">투표 ${st.voters || 0}명</span>`)}${topicList((st.chosen || []).map(topicById).filter(Boolean), x => x.kind === "choice" ? `<div class="small muted">${st.tally?.[x.id] || 0}표</div>` : "")}</section>`;
-      const pub = S.published.slice().sort((a, b) => (a.id === "all" ? -1 : b.id === "all" ? 1 : Number(a.id) - Number(b.id)));
-      body += `<section class="card dlg-result">${cardH("정리 결과", `<span class="small muted">${pub.length}건 공개</span>`)}${pub.length ? pub.map(x => { const tb = S.tables.find(t => String(t.n) === x.id); return `<details class="dlg-res"><summary><b>${x.id === "all" ? "전체 종합" : `${x.id}번 테이블`}</b> <span class="small muted" data-noi18n>${x.id === "all" ? "" : esc(topicTitle(tb?.topicId))}</span></summary>${summaryBody(x)}</details>`; }).join("") : empty("", "아직 공개된 정리 결과가 없어요", "진행자 확인과 운영진 승인을 거친 뒤 공개돼요.")}</section>`;
+      if (t && ["discussion", "done"].includes(st.phase)) body += opinionCard(t.n, role);
+      if (st.phase === "done" && t && !S.myDlgSurvey && now.key !== "survey") body += `<section class="card">${cardH("만족도 조사", '<span class="pill p-warn">1분</span>')}<p class="small muted" style="margin:0 0 10px">${DLG_SURVEY.length}문항이에요. 이름 없이 평균으로만 쓰여요.</p><button class="btn ghost block" data-dlg-go="survey">응답하기</button></section>`;
+      if (S.published.length || st.phase === "done") body += resultCard();
     }
-    return head + body + programCard();
+    return body + moreCard(now);
   },
   // 운영진 화면(과정 탭 > 사회적 대화)
   dlgops() {
@@ -2704,7 +2683,7 @@ Object.assign(VIEWS, {
     const slips = Object.values(S.opinions).reduce((n, l) => n + (l || []).length, 0);
     return `${rehearsalBar()}
     <section class="card dlgops-run">${cardH("사회적 대화 진행", phasePill())}${stepper}
-      <div class="row wrap" style="gap:8px;margin-top:10px"><label class="f mini">행사 시간<select id="dlgProgram">${Object.entries(PROGRAMS).map(([k, p]) => `<option value="${k}" ${st.program === k ? "selected" : ""}>${p.label}(${programMinutes(k)}분)</option>`).join("")}</select></label>${action}<button class="btn ghost" id="dlgScreen">대형 화면</button></div>
+      <div class="row wrap run-row" style="gap:8px;margin-top:10px"><label class="f mini">행사 시간<select id="dlgProgram">${Object.entries(PROGRAMS).map(([k, p]) => `<option value="${k}" ${st.program === k ? "selected" : ""}>${p.label}(${programMinutes(k)}분)</option>`).join("")}</select></label>${action}<button class="btn ghost" id="dlgScreen">대형 화면</button></div>
       ${timerHtml("dlgTimerA")}${live}
       ${st.phase !== "setup" && st.phase !== "voting" ? `<p class="small muted" style="margin:10px 0 0">확정 주제 ${(st.chosen || []).length}개 · 투표 ${st.voters || 0}명</p>` : ""}
     </section>
@@ -2742,15 +2721,78 @@ Object.assign(VIEWS, {
   }
 });
 
-// 의견 쪽지: 내 테이블에 이름 없이 짧은 의견(1인 3장)
-function opinionCard(n) {
+// ───── 지금 할 일 ─────
+const nowState = () => { const t = myTableRow(); return dialogueNow({ phase: S.dlg.phase, topics: S.topics.length, checkedIn: S.myCheckin, voted: !!S.myVote, table: t ? t.n : 0, role: myTableRole(), summaryStatus: S.mySummary?.status || "", surveyed: S.myDlgSurvey, published: S.published.length }); };
+const choiceTopics = () => sortTopics(S.topics).filter(t => t.kind === "choice");
+const fixedTopics = () => sortTopics(S.topics).filter(t => t.kind === "fixed");
+const checkinForm = () => `<div class="checkin-row"><input id="ciCode" class="code-input" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="입장 코드 4자리" placeholder="0000" value="${esc(S.ciDraft ?? checkinParam)}"><button class="btn" id="ciBtn">입장 확인</button></div>`;
+function nowCard(now) {
+  const st = S.dlg, t = myTableRow(), role = myTableRole(), seated = t && ["closed", "discussion", "done"].includes(st.phase);
+  const after = p => DIALOGUE.phases.indexOf(st.phase) > DIALOGUE.phases.indexOf(p);
+  const done = [S.myCheckin || (seated && after("closed")), after("voting") || !!S.myVote, after("discussion"), now.key === "result" && S.myDlgSurvey];
+  const steps = `<ol class="now-steps" aria-label="오늘 순서" data-noi18n>${DLG_STEPS.map((name, i) => `<li class="${i === now.step ? "now" : done[i] ? "done" : ""}" ${i === now.step ? 'aria-current="step"' : ""}>${done[i] && i !== now.step ? ic("check") : ""}<span>${name}${done[i] && i !== now.step ? '<span class="sr-only"> 마침</span>' : ""}</span></li>`).join("")}</ol>`;
+  let act = "";
+  if (now.key === "vote") {
+    const pick = S.dlgPick || [], left = DIALOGUE.pick - pick.length;
+    act = `<div class="now-votes" role="group" aria-label="선택 주제">${choiceTopics().map(x => `<label class="vote"><input type="checkbox" data-vote="${esc(x.id)}" ${pick.includes(x.id) ? "checked" : ""} ${!pick.includes(x.id) && !left ? "disabled" : ""}><span data-noi18n>${esc(x.title)}</span></label>`).join("")}</div>
+      <button class="btn block now-go" id="voteBtn" ${!left && !S.voteSending ? "" : "disabled"}>${S.voteSending ? "보내는 중…" : left ? `${["", "하나", "두 개", "세 개"][left] || left + "개"} 더 골라 주세요` : `이 ${DIALOGUE.pick}개로 투표하기`}</button>
+      <p class="small muted now-foot">한 번 보내면 바꿀 수 없어요.</p>`;
+  } else if (now.key === "checkin") act = checkinForm();
+  else if (now.go) act = `<button class="btn block now-go" data-dlg-go="${now.go}">${now.button}</button>`;
+  return `<section class="card dlg-now" data-now="${now.key}">${steps}
+    ${seated ? `<p class="now-seat"><b>${t.n}번 테이블</b>${role ? `<span class="pill p-gold">${role === "facilitator" ? "진행자" : "서기"}</span>` : ""}</p>` : ""}
+    <h2>${now.title}</h2><p class="now-text">${now.text}</p>
+    ${seated && st.phase !== "done" ? `<p class="now-topic"><span class="small muted">우리 테이블 주제</span><span data-noi18n>${esc(topicTitle(t.topicId))}</span></p>` : ""}
+    ${timerHtml("dlgTimerT")}${act}</section>`;
+}
+// 접어 두는 것: 입장 확인(아직이면), 내가 고른 주제, 토론 주제, 토론 안내, 행사 시간표
+function moreCard(now) {
+  const st = S.dlg, fixed = fixedTopics(), choice = choiceTopics(), rows = [];
+  if (["setup", "voting", "closed"].includes(st.phase) && S.topics.length && !S.myCheckin && now.key !== "checkin") rows.push(fold("checkin", "현장 입장 확인", "아직", `<p class="small muted" style="margin:0 0 8px">행사장 대형 화면의 QR을 찍거나 4자리 입장 코드를 넣어 주세요.</p>${checkinForm()}`));
+  if (st.phase === "voting" && S.myVote) rows.push(fold("mine", "내가 고른 주제", `${S.myVote.length}개`, topicList(S.myVote.map(topicById).filter(Boolean))));
+  if (S.topics.length) rows.push(st.phase === "setup" || st.phase === "voting"
+    ? fold("topics", "토론 주제(안)", `고정 ${fixed.length} · 선택 ${choice.length}`, `${topicList([...fixed, ...choice])}<p class="small muted" style="margin:10px 0 0">고정 주제 ${fixed.length}개는 투표 없이 토론하고, 선택 주제 ${choice.length}개 중 ${DIALOGUE.pick}개는 현장 투표로 정해요.</p>`)
+    : fold("topics", "확정된 토론 주제", `투표 ${st.voters || 0}명`, topicList((st.chosen || []).map(topicById).filter(Boolean), x => x.kind === "choice" ? `<div class="small muted">${st.tally?.[x.id] || 0}표</div>` : "")));
+  rows.push(fold("guide", "토론 안내", "", `<ul class="small muted" style="margin:0;padding-left:1.1em"><li>고정 주제 ${fixed.length || 3}개와 투표로 고른 주제 ${DIALOGUE.pick}개를 테이블별로 동시에 ${DIALOGUE.minutes}분 토론해요.</li><li>한 분은 한 테이블에만 앉아요(중간 이동 없음).</li><li>서로 존중하고, 발언 기회를 고르게 나눠요.</li><li>메모와 정리에는 발언자 이름·소속을 적지 않아요.</li></ul>`));
+  rows.push(fold("program", "행사 시간표(안)", programLabel(), programBody()));
+  return `<section class="card dlg-more" aria-label="주제와 안내">${rows.join("")}</section>`;
+}
+
+// ───── 정리 결과: 동의한 점과 다른 의견을 나란히 ─────
+const resId = x => (x.id === "all" ? 0 : Number(x.id));
+function resCard(x, head) {
+  const c = summaryCard(x.text), list = (items, none) => items.length ? `<ul>${items.map(i => `<li>${esc(i)}</li>`).join("")}</ul>` : `<p class="small muted">${none}</p>`;
+  return `<article class="res-card">${head}${c ? `<div class="res-two" data-noi18n><div class="res-col same"><h3>${c.left.label}</h3>${list(c.left.items, "적힌 내용이 없어요")}</div><div class="res-col"><h3>다른 의견</h3>${list(c.differ, "적힌 내용이 없어요")}</div></div>${fold("res_" + x.id, "정리문 모두 보기", "", summaryBody(x))}` : summaryBody(x)}</article>`;
+}
+function resultCard() {
+  const pub = S.published.slice().sort((a, b) => resId(a) - resId(b)), mine = myTableRow();
+  const views = [["all", "전체"], ["topic", "주제별"], ...(mine ? [["mine", "내 테이블"]] : [])], view = views.some(([k]) => k === S.dlgView) ? S.dlgView : "all";
+  const tableOf = x => S.tables.find(t => String(t.n) === x.id);
+  const wait = '<p class="small muted res-wait">아직 공개 전이에요. 진행자 확인과 운영진 승인을 거친 뒤 보여요.</p>';
+  const full = x => resCard(x, x.id === "all" ? '<p class="res-h"><b>전체 종합</b></p>' : `<p class="res-h"><b>${x.id}번 테이블</b></p><p class="k res-topic" data-noi18n>${esc(topicTitle(tableOf(x)?.topicId))}</p>`);
+  let list;
+  if (view === "topic") list = (S.dlg.chosen || []).map(topicById).filter(Boolean).map(tp => {
+    const got = pub.filter(x => tableOf(x)?.topicId === tp.id);
+    return `<div class="res-group"><h3 class="k" data-noi18n>${esc(tp.title)}</h3>${got.length ? got.map(x => resCard(x, `<p class="res-h"><b>${x.id}번 테이블</b></p>`)).join("") : wait}</div>`;
+  }).join("");
+  else if (view === "mine") { const x = pub.find(p => p.id === String(mine.n)); list = x ? full(x) : `<p class="k res-topic" data-noi18n>${esc(topicTitle(mine.topicId))}</p>${wait}`; }
+  else list = pub.map(full).join("");
+  return `<section class="card dlg-result">${cardH("정리 결과", `<span class="small muted">${pub.length}건 공개</span>`)}
+    ${pub.length ? `<div class="chips" role="group" aria-label="결과 나눠 보기" data-noi18n>${views.map(([k, l]) => `<button class="chip" type="button" data-dlg-view="${k}" aria-pressed="${k === view}">${l}</button>`).join("")}</div>
+      <div class="res-list${view === "all" ? " grid" : ""}">${list}</div>
+      <p class="small muted res-foot">${pub.some(x => x.source === "ai") ? esc(AI_NOTICE) + " · " : ""}${esc(SUMMARY_NOTICE)}</p>`
+      : empty("", "아직 공개된 정리 결과가 없어요", "진행자 확인과 운영진 승인을 거친 뒤 공개돼요.")}</section>`;
+}
+
+// 의견 쪽지: 내 테이블에 이름 없이 짧은 의견(1인 3장). 진행자·서기는 메모가 먼저라 접어 둠
+function opinionCard(n, role) {
   const sent = S.myOpinions.length, left = OPINION.max - sent;
-  return `<section class="card">${cardH("의견 쪽지", `<span class="pill ${left ? "p-warn" : "p-mute"}">${sent} / ${OPINION.max}</span>`)}
+  const wrap = inner => role ? `<section class="card dlg-opinion">${fold("opinion", "나도 쪽지 보내기", `${sent} / ${OPINION.max}`, inner)}</section>` : `<section class="card dlg-opinion">${cardH("의견 쪽지", `<span class="pill ${left ? "p-warn" : "p-mute"}">${sent} / ${OPINION.max}</span>`)}${inner}</section>`;
+  return wrap(`
     <p class="small muted" style="margin:0 0 8px">말로 꺼내기 어려운 의견을 ${n}번 테이블 진행자·서기에게 이름 없이 보내요. 한 장에 ${OPINION.len}자, 보낸 뒤에는 고칠 수 없어요. 다른 사람 이름·연락처는 적지 않아요.</p>
     ${sent ? `<details class="small"><summary>보낸 쪽지 ${sent}장</summary>${S.myOpinions.slice().sort((a, b) => a.k - b.k).map(o => `<div class="dlg-sum small" data-noi18n>${esc(o.text)}</div>`).join("")}</details>` : ""}
     ${left ? `<textarea id="opText" rows="3" maxlength="${OPINION.len}" data-noi18n placeholder="예: 청년 일자리 이야기를 더 듣고 싶어요">${esc(S.opDraft || "")}</textarea>
-      <button class="btn block" id="opSend" style="margin-top:8px" ${S.opSending ? "disabled" : ""}>${S.opSending ? "보내는 중…" : "쪽지 보내기"}</button>` : '<p class="small muted" style="margin:0">쪽지 3장을 모두 보냈어요.</p>'}
-  </section>`;
+      <button class="btn block" id="opSend" style="margin-top:8px" ${S.opSending ? "disabled" : ""}>${S.opSending ? "보내는 중…" : "쪽지 보내기"}</button>` : '<p class="small muted" style="margin:0">쪽지 3장을 모두 보냈어요.</p>'}`);
 }
 function dlgSurveySheet() {
   sheet(`<div class="eyebrow">사회적 대화 만족도 조사</div><h2>오늘 토론은 어떠셨어요?</h2><p class="small muted" style="margin:0 0 12px">${DLG_SURVEY.length}문항이에요. 응답은 이름 없이 평균으로만 쓰여요.</p>
@@ -2781,12 +2823,20 @@ function noteCard(n, role) {
   // 앱을 닫았다 열어도 기기에 남은 메모가 서버보다 새것이면 이어 씀
   const saved = LS.get(`dlgNote_${n}`, null);
   if (S.noteDraft[n] == null && saved?.text != null && saved.at > (note.at || 0) && saved.text !== note.text) S.noteDraft[n] = saved.text;
-  const draft = S.noteDraft[n] ?? note.text;
-  return `<section class="card dlg-note${role === "facilitator" ? "" : " solo"}">${cardH(`${n}번 테이블 서기 메모`, `<span class="small muted" id="noteState">${S.noteSaving ? "올리는 중…" : note.at ? `저장 ${fmtTime(note.at)}` : "아직 없음"}</span>`)}
-    <p class="small muted" style="margin:0 0 8px">요점만 적어 주세요. 발언자 이름·소속·연락처는 적지 않아요. 인터넷이 끊겨도 기기에 남았다가 다시 연결되면 올라가요.</p>
-    <textarea id="noteText" rows="9" maxlength="${DIALOGUE.noteMax}" data-noi18n placeholder="- 나온 의견&#10;- 함께 동의한 점&#10;- 다른 의견(소수 의견)">${esc(draft)}</textarea>
-    <button class="btn block" id="noteSave" style="margin-top:8px">메모 저장</button>
+  const parts = splitNote(S.noteDraft[n] ?? note.text), slips = S.opinions[n] || [];
+  return `<section class="card dlg-note${role === "facilitator" ? "" : " solo"}">${cardH(`${n}번 테이블 서기 메모`, S.dlg.phase === "discussion" && S.dlg.startAt ? `<span class="note-time small muted">남은 시간 ${timerB()}</span>` : "")}
+    <p class="small muted" style="margin:0 0 10px">요점만 적어 주세요. 발언자 이름·소속·연락처는 적지 않아요.</p>
+    <div class="note-parts">${NOTE_PARTS.map(p => `<label class="note-part" for="note_${p.key}"><b>${p.label}</b><textarea id="note_${p.key}" data-note="${p.key}" rows="${p.key === "ideas" ? 5 : 3}" data-noi18n placeholder="${p.hint}">${esc(parts[p.key])}</textarea></label>`).join("")}</div>
+    ${fold("slips", "이름 없이 온 쪽지", `<span id="slipCount">${slips.length}장</span>`, `<p class="small muted" style="margin:0 0 8px">메모에 참고하고, 비방·개인정보는 옮기지 않아요.</p><div id="slipBody">${slipList(slips)}</div>`, "note-slips")}
+    <div class="note-save"><span class="small muted" id="noteState" role="status">${noteStateText(note)}</span><button class="btn ghost mini" id="noteSave">지금 저장</button></div>
     ${role === "facilitator" ? "" : '<p class="small muted" style="margin:8px 0 0">정리문 확인은 진행자가 해요.</p>'}</section>`;
+}
+const noteStateText = note => S.noteSaving ? "올리는 중… 이 기기에는 남아 있어요" : S.noteError ? "아직 못 올렸어요. 이 기기에는 남아 있어요" : note?.at ? `저절로 저장됨 · ${fmtTime(note.at)}` : "적으면 저절로 저장돼요";
+// 적는 중에 온 쪽지: 화면 전체를 다시 그리지 않고 쪽지 칸만 바꿈
+function patchSlips(n) {
+  if (S.role !== "p" || S.myTable !== n || !$("#slipBody")) return;
+  const slips = S.opinions[n] || [];
+  $("#slipBody").innerHTML = slipList(slips); $("#slipCount").textContent = `${slips.length}장`;
 }
 function mySummaryCard(n) {
   const x = S.mySummary;
@@ -2831,12 +2881,24 @@ function topicSheet(id) {
   if ($("#tDel")) $("#tDel").onclick = async () => { try { await B.deleteTopic(id); closeSheet(); } catch (e) { toast("투표가 시작된 뒤에는 지울 수 없어요"); } };
 }
 // 대형 화면(행사장 송출): 투표 막대 또는 남은 시간
-function bigScreen() {
-  const choice = sortTopics(S.topics).filter(t => t.kind === "choice").map(t => t.id);
-  const ci = S.checkinCode && ["setup", "voting", "closed"].includes(S.dlg.phase)
-    ? `<div class="row" style="gap:16px;align-items:center;justify-content:center;margin:0 0 12px"><div style="width:140px;background:#fff;padding:8px;border-radius:8px">${qrSvg(`${location.origin}${location.pathname}?checkin=${S.checkinCode}`)}</div><div><p style="margin:0">입장 코드</p><b class="num" style="font-size:3rem;letter-spacing:.2em">${esc(S.checkinCode)}</b><p style="margin:0">입장 ${S.checkins.length}명</p></div></div>` : "";
-  sheet(`<div class="dlg-big"><h2>사회적 대화 · ${PHASE_LABEL[S.dlg.phase]}${S.dlg.rehearsal ? " (리허설)" : ""}</h2>${ci}${S.dlg.phase === "voting" ? `<p>투표 ${S.votes.length}명 · 결과는 마감 뒤 확정</p>${tallyBars(choice, true)}` : S.dlg.phase === "discussion" ? `<b class="dlg-bigtime" data-dlg-timer>${fmtRemain(remainingMs(S.dlg.startAt))}</b>` : `<ol>${(S.dlg.chosen || []).map(id => `<li data-noi18n>${esc(topicTitle(id))}</li>`).join("")}</ol>`}</div>`, null, null, "full");
+// 토론 중에는 남은 시간 옆에 테이블 번호와 주제, 다음 순서를 함께 보여 줌. 열어 둔 채로 자료가 바뀌면 그때그때 다시 그림
+function bigBody() {
+  const st = S.dlg, choice = choiceTopics().map(t => t.id);
+  const ci = S.checkinCode && ["setup", "voting", "closed"].includes(st.phase)
+    ? `<div class="big-checkin"><div class="big-qr">${qrSvg(`${location.origin}${location.pathname}?checkin=${S.checkinCode}`)}</div><div><p>입장 코드</p><b class="num">${esc(S.checkinCode)}</b><p>입장 ${S.checkins.length}명</p></div></div>` : "";
+  const seats = S.tables.length ? `<ol class="big-tables${S.tables.length > 6 ? " many" : ""}" aria-label="테이블별 주제">${S.tables.map(t => `<li><b>${t.n}번</b><span data-noi18n>${esc(topicTitle(t.topicId))}</span></li>`).join("")}</ol>` : "";
+  const next = nextAfterDiscussion(st.program);
+  const ms = remainingMs(st.startAt);
+  const main = {
+    setup: `<p class="big-say">곧 시작해요. 휴대폰 '대화' 탭을 열어 주세요</p>`,
+    voting: `<p class="big-say">함께 이야기할 주제 ${DIALOGUE.pick}개를 골라 주세요</p><p>투표 ${S.votes.length}명 · 결과는 마감 뒤 확정</p>${tallyBars(choice, true)}`,
+    closed: seats ? `<p class="big-say">내 번호 테이블에 앉아 주세요</p><p>번호는 휴대폰 '대화' 탭에 보여요</p>${seats}` : `<p class="big-say">토론 주제가 정해졌어요</p><ol class="big-topics">${(st.chosen || []).map(id => `<li data-noi18n>${esc(topicTitle(id))}</li>`).join("")}</ol>`,
+    discussion: `<div class="big-clock${hot(ms) ? " hot" : ""}"><p>남은 시간</p>${timerB("dlg-bigtime")}<p class="big-cue" data-dlg-cue>${timeCue(ms)}</p></div>${seats}${next ? `<p class="big-next">다음 순서 <b>${esc(next)}</b></p>` : ""}`,
+    done: `<p class="big-say">토론이 끝났어요. 고맙습니다</p><p>휴대폰 '대화' 탭에서 만족도 조사에 답해 주세요</p>${next ? `<p class="big-next">다음 순서 <b>${esc(next)}</b></p>` : ""}`
+  }[st.phase] || "";
+  return `<h2>사회적 대화 · ${PHASE_LABEL[st.phase]}${st.rehearsal ? " (리허설)" : ""}</h2>${ci}${main}`;
 }
+function bigScreen() { sheet(`<div class="dlg-big" id="bigBody">${bigBody()}</div>`, null, null, "full"); }
 async function setPhase(patch) {
   try { await B.setDialogue({ ...S.dlg, ...patch }); return true; }
   catch (e) { toast("바꾸지 못했어요. 연결을 확인해 주세요"); return false; }
@@ -2875,13 +2937,27 @@ function autoPlan() {
   } catch (e) { toast(e.message); }
 }
 
+// '지금 할 일' 단추가 데려가는 곳: 접힌 칸이면 펴고, 바로 적을 수 있게 첫 입력 칸에 초점을 둠
+function dlgGo(to) {
+  if (to === "survey") return dlgSurveySheet();
+  const el = $({ note: ".dlg-note", opinion: ".dlg-opinion", check: ".dlg-check", result: ".dlg-result", topics: '[data-fold="topics"]' }[to]);
+  if (!el) return;
+  if (el.tagName === "DETAILS") el.open = true;
+  el.scrollIntoView({ block: "start", behavior: RM ? "auto" : "smooth" });
+  const field = el.querySelector("textarea:not(:disabled),button.chip,summary");
+  if (field) field.focus({ preventScroll: true });
+}
+
 Object.assign(BIND, {
   dlg() {
     $$("[data-vote]").forEach(c => (c.onchange = () => {
       const id = c.dataset.vote, pick = new Set(S.dlgPick || []);
       if (c.checked) pick.add(id); else pick.delete(id);
-      S.dlgPick = [...pick].slice(0, DIALOGUE.pick); render();
+      S.dlgPick = [...pick].slice(0, DIALOGUE.pick); redraw();
     }));
+    $$("[data-fold]").forEach(d => (d.ontoggle = () => { S.folds[d.dataset.fold] = d.open; }));
+    $$("[data-dlg-view]").forEach(b => (b.onclick = () => { S.dlgView = b.dataset.dlgView; redraw(); }));
+    $$("[data-dlg-go]").forEach(b => (b.onclick = () => dlgGo(b.dataset.dlgGo)));
     if ($("#voteBtn")) $("#voteBtn").onclick = async () => {
       if ((S.dlgPick || []).length !== DIALOGUE.pick) return;
       S.voteSending = true; render();
@@ -2890,19 +2966,26 @@ Object.assign(BIND, {
       S.voteSending = false; render();
     };
     const n = S.myTable;
-    if ($("#noteText")) {
-      let timer;
+    const boxes = $$("[data-note]");
+    if (boxes.length) {
+      const state = () => { if ($("#noteState")) $("#noteState").textContent = noteStateText(S.notes[n]); };
+      const compose = () => joinNote(fromPairs(boxes.map(b => [b.dataset.note, b.value])));
+      // 세 칸을 합친 글자 수가 상한(보안 규칙)을 넘지 않게, 남은 만큼만 더 적을 수 있음
+      const room = () => { const used = boxes.reduce((sum, b) => sum + b.value.length, 0); boxes.forEach(b => (b.maxLength = Math.max(b.value.length, DIALOGUE.noteMax - 100 - (used - b.value.length)))); };
       const save = async () => {
-        clearTimeout(timer);
-        const text = $("#noteText")?.value ?? S.noteDraft[n];
-        if (text == null) return;
-        S.noteSaving = true; if ($("#noteState")) $("#noteState").textContent = "올리는 중…";
+        clearTimeout(S.noteTimer);
+        const text = S.noteDraft[n]; if (text == null) return state();
+        S.noteSaving = true; S.noteError = false; state();
         // 기기 저장은 즉시, 서버는 연결되면(Firebase 오프라인 대기열)
         LS.set(`dlgNote_${n}`, { text, at: Date.now() });
-        try { await B.saveNote(n, text); delete S.noteDraft[n]; } catch (e) { toast("메모를 올리지 못했어요. 기기에는 남아 있어요"); }
-        S.noteSaving = false; if ($("#noteState")) $("#noteState").textContent = `저장 ${fmtTime(Date.now())}`;
+        try { await B.saveNote(n, text); if (S.noteDraft[n] === text) delete S.noteDraft[n]; } catch (e) { S.noteError = true; toast("메모를 올리지 못했어요. 기기에는 남아 있어요"); }
+        S.noteSaving = false; state();
       };
-      $("#noteText").oninput = e => { S.noteDraft[n] = e.target.value; LS.set(`dlgNote_${n}`, { text: e.target.value, at: Date.now() }); clearTimeout(timer); timer = setTimeout(save, 4000); };
+      boxes.forEach(b => {
+        b.oninput = () => { const text = compose(); S.noteDraft[n] = text; LS.set(`dlgNote_${n}`, { text, at: Date.now() }); room(); clearTimeout(S.noteTimer); S.noteTimer = setTimeout(save, 4000); };
+        b.onchange = save;
+      });
+      room();
       $("#noteSave").onclick = save;
     }
     if ($("#sumText")) $("#sumText").oninput = e => { S.sumDraft = e.target.value; };
@@ -2934,8 +3017,7 @@ Object.assign(BIND, {
       catch (e) { toast(e.code === "permission-denied" ? "지금은 보낼 수 없어요(토론 전이거나 다른 테이블)" : "보내지 못했어요. 연결을 확인해 주세요"); }
       S.opSending = false; render();
     };
-    if ($("#dlgSurveyBtn")) $("#dlgSurveyBtn").onclick = dlgSurveySheet;
-    if ($("#sumWrite")) $("#sumWrite").onclick = () => { S.mySummary = { text: "", status: "draft", source: "manual" }; S.sumDraft = "○ 핵심 쟁점\n- \n○ 모인 의견\n- \n○ 다른 의견(소수 의견)\n- "; render(); };
+    if ($("#sumWrite")) $("#sumWrite").onclick = () => { S.mySummary = { text: "", status: "draft", source: "manual" }; S.sumDraft = "○ 핵심 쟁점\n- \n○ 모인 의견\n- \n○ 함께 동의한 점\n- \n○ 다른 의견(소수 의견)\n- "; redraw(); };
   },
   dlgops() {
     $("#dlgProgram").onchange = e => setPhase({ program: e.target.value });
@@ -3017,14 +3099,14 @@ function syncTableSubs() {
   if (key === tableSubKey) return;
   tableSubKey = key; tableSubs.forEach(u => u?.()); tableSubs = [];
   for (const n of want) tableSubs.push(B.watchNote(n, r => { if (r) { S.notes[n] = r; refreshDlg(); } }));
-  for (const n of want) tableSubs.push(B.watchOpinions(n, r => { if (r) { S.opinions[n] = r; refreshDlg(); } }));
+  for (const n of want) tableSubs.push(B.watchOpinions(n, r => { if (r) { S.opinions[n] = r; patchSlips(n); refreshDlg(); } }));
   S.myOpinions = [];
   if (mine) tableSubs.push(B.watchMyOpinions(mine, r => { S.myOpinions = r; refreshDlg(); }));
   if (!staffSide && myTableRole() === "facilitator") tableSubs.push(B.watchSummary(S.myTable, r => { S.mySummary = r; refreshDlg(); }));
 }
 // 사회적 대화 자료는 그 화면에서만 보이므로, 다른 화면일 때는 다시 그리지 않음(구형 Android 웹뷰 부담 줄임)
 const dlgVisible = () => S.role === "p" ? S.tab.p === "dlg" : S.tab.a === "course" && courseSub() === "dlg";
-const refreshDlg = () => { if (dlgVisible()) refresh(); };
+const refreshDlg = () => { if ($("#bigBody")) $("#bigBody").innerHTML = bigBody(); if (dlgVisible()) refresh(); };
 function startDialogue(staffSide) {
   const push = staffSide ? f => staffUnsubs.push(f) : f => unsubs.push(f);
   if (staffSide ? S._dlgStaff : S._dlgMember) return;
@@ -3051,7 +3133,7 @@ function startDialogue(staffSide) {
   }
   push(() => { tableSubs.forEach(u => u?.()); tableSubs = []; tableSubKey = ""; S._dlgCommon = S._dlgStaff = S._dlgMember = false; });
 }
-const DLG_BLANK = () => ({ scheduled: [], pushRun: 0, checkins: [], checkinCode: "", myCheckin: false, ciDraft: null, opinions: {}, myOpinions: [], opDraft: "", opSending: false, dlgSurveys: [], myDlgSurvey: false, dlg: { phase: "setup", program: "3h", rehearsal: false, chosen: [], tally: {}, voters: 0, startAt: null }, topics: [], tables: [], votes: [], liveTally: {}, tableAssign: {}, summaries: [], published: [], notes: {}, noteDraft: {}, myVote: null, myTable: null, mySummary: null, sumDraft: null, dlgPick: [], dlgPlan: null, dlgEdit: null, dlgDirty: false });
+const DLG_BLANK = () => ({ scheduled: [], pushRun: 0, checkins: [], checkinCode: "", myCheckin: false, ciDraft: null, opinions: {}, myOpinions: [], opDraft: "", opSending: false, dlgSurveys: [], myDlgSurvey: false, dlg: { phase: "setup", program: "3h", rehearsal: false, chosen: [], tally: {}, voters: 0, startAt: null }, topics: [], tables: [], votes: [], liveTally: {}, tableAssign: {}, summaries: [], published: [], notes: {}, noteDraft: {}, myVote: null, myTable: null, mySummary: null, sumDraft: null, folds: {}, dlgView: "all", noteSaving: false, noteError: false, noteTimer: 0, dlgPick: [], dlgPlan: null, dlgEdit: null, dlgDirty: false });
 Object.assign(S, DLG_BLANK());
 
 /* ───────── 데이터 구독 ───────── */

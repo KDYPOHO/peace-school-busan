@@ -39,6 +39,7 @@ if (scene === "done") {
   if (role === "member") g.surveys = { [me]: { a: [5, 4, 5, 4], at: DEMO_NOW } };
 }
 localStorage.setItem("psb_demo_seed_v1", JSON.stringify(D));
+localStorage.setItem("psb_lang", "ko");
 localStorage.setItem("psb_role", JSON.stringify(admin ? "a" : "p"));
 try { history.replaceState(null, "", location.pathname + "#" + (admin ? "course:dlg" : "dlg")); } catch (e) {}
 await import("./js/app.js");

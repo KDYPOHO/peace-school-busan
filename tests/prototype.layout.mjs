@@ -55,7 +55,7 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]].filter
     await buildPrototype(out);
     const { server, url } = await serve(out), browser = await engine.launch();
     try {
-      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors = [], hosts = new Set();
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors = [], hosts = new Set(), problems = [];
       page.on('pageerror', e => errors.push(e.message));
       page.on('request', r => { const h = new URL(r.url()).hostname; if (/^https?:/.test(r.url())) hosts.add(h); });
       const qr = await readFile(resolve('node_modules/qrcode-generator/qrcode.js'), 'utf8');
@@ -66,8 +66,8 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]].filter
       const look = async (f, where) => {
         const m = await f.evaluate(inspect);
         if (name === 'chromium') console.log(`\n[배치] ${where}\n${m.map.join('\n')}`);
-        assert.ok(m.doc <= m.wide, `${where}: 가로로 넘침 ${m.doc} > ${m.wide}`);
-        assert.deepEqual({ overlap: m.overlap, cut: m.cut, out: m.out, small: m.small }, { overlap: [], cut: [], out: [], small: [] }, `${where}: 겹침, 잘림, 화면 밖, 너무 작은 글자`);
+        if (m.doc > m.wide) problems.push(`${where}: 가로로 넘침 ${m.doc} > ${m.wide}`);
+        for (const [what, list] of [['겹침', m.overlap], ['잘림', m.cut], ['화면 밖', m.out], ['너무 작은 글자', m.small]]) if (list.length) problems.push(`${where}: ${what} ${list.join(' / ')}`);
       };
       for (const [size, dark] of [['휴대폰', false], ['PC', false], ['휴대폰', true]]) {
         await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
@@ -97,7 +97,7 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]].filter
         assert.equal(await f.locator('.dlg-note [data-note]').count(), 3);
         assert.equal(await f.locator('.dlg-timer.hot').count(), 0, `${at}: 18분 남았을 때는 평소 색`);
         await f.locator('#note_agree').fill('쉬운 사례와 함께 알리자는 점');
-        await f.waitForFunction(() => /○ 함께 동의한 점\n쉬운 사례와 함께 알리자는 점/.test(localStorage.getItem('psb_demo_seed_v1')), null, { timeout: 8000 });
+        await f.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('psb_demo_seed_v1')).dlg.notes).some(n => /○ 함께 동의한 점\n쉬운 사례와 함께 알리자는 점/.test(n.text)), null, { timeout: 8000 });
         await f.locator('[data-fold="slips"] > summary').click();
         await look(f, `${at} 메모(쪽지 펼침)`);
         f = await open('서기 메모 세 칸', '4분 남음', '.dlg-timer.hot');
@@ -123,6 +123,7 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]].filter
       await page.setViewportSize({ width: 360, height: 740 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 360, '시제품 틀: 휴대폰에서 가로로 넘침');
       assert.deepEqual(errors, [], '시제품 오류');
+      assert.deepEqual(problems, [], '글자 배치 문제');
       const allowed = ['127.0.0.1', 'cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
       assert.deepEqual([...hosts].filter(h => !allowed.includes(h)), [], '시제품이 다른 곳으로 요청을 보냄');
     } finally { await browser.close(); server.close(); await rm(out, { recursive: true, force: true }); }

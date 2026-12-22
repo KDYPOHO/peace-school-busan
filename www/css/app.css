@@ -571,6 +571,8 @@ select{max-width:100%}
 .now-foot{margin:var(--s2) 0 0;text-align:center}
 .now-votes{display:grid;gap:var(--s2);margin-top:var(--s4)}
 .vote{display:flex;gap:var(--s3);align-items:flex-start;padding:var(--s3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);cursor:pointer}
+.vote span{min-width:0}
+.dlg-now,.dlg-more,.dlg-note,.dlg-check,.dlg-opinion,.dlg-result{overflow-wrap:break-word;overflow-wrap:anywhere}   /* 아이폰은 가운뎃점으로 이은 긴 낱말을 끊지 않아 칸 밖으로 나감 */
 .vote input{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--brand-2)}
 .vote:has(input:checked){border-color:var(--brand-2);background:var(--brand-soft);font-weight:600}
 .vote:has(input:disabled){cursor:default;color:var(--muted)}

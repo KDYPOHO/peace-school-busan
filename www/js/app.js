@@ -2729,8 +2729,8 @@ const checkinForm = () => `<div class="checkin-row"><input id="ciCode" class="co
 function nowCard(now) {
   const st = S.dlg, t = myTableRow(), role = myTableRole(), seated = t && ["closed", "discussion", "done"].includes(st.phase);
   const after = p => DIALOGUE.phases.indexOf(st.phase) > DIALOGUE.phases.indexOf(p);
-  const done = [S.myCheckin, after("voting") || !!S.myVote, after("discussion"), now.key === "result" && S.myDlgSurvey];
-  const steps = `<ol class="now-steps" aria-label="오늘 순서">${DLG_STEPS.map((name, i) => `<li class="${i === now.step ? "now" : done[i] ? "done" : ""}" ${i === now.step ? 'aria-current="step"' : ""}>${done[i] && i !== now.step ? ic("check") : ""}<span>${name}${done[i] && i !== now.step ? '<span class="sr-only"> 마침</span>' : ""}</span></li>`).join("")}</ol>`;
+  const done = [S.myCheckin || (seated && after("closed")), after("voting") || !!S.myVote, after("discussion"), now.key === "result" && S.myDlgSurvey];
+  const steps = `<ol class="now-steps" aria-label="오늘 순서" data-noi18n>${DLG_STEPS.map((name, i) => `<li class="${i === now.step ? "now" : done[i] ? "done" : ""}" ${i === now.step ? 'aria-current="step"' : ""}>${done[i] && i !== now.step ? ic("check") : ""}<span>${name}${done[i] && i !== now.step ? '<span class="sr-only"> 마침</span>' : ""}</span></li>`).join("")}</ol>`;
   let act = "";
   if (now.key === "vote") {
     const pick = S.dlgPick || [], left = DIALOGUE.pick - pick.length;
@@ -2778,7 +2778,7 @@ function resultCard() {
   else if (view === "mine") { const x = pub.find(p => p.id === String(mine.n)); list = x ? full(x) : `<p class="k res-topic" data-noi18n>${esc(topicTitle(mine.topicId))}</p>${wait}`; }
   else list = pub.map(full).join("");
   return `<section class="card dlg-result">${cardH("정리 결과", `<span class="small muted">${pub.length}건 공개</span>`)}
-    ${pub.length ? `<div class="chips" role="group" aria-label="결과 나눠 보기">${views.map(([k, l]) => `<button class="chip" type="button" data-dlg-view="${k}" aria-pressed="${k === view}">${l}</button>`).join("")}</div>
+    ${pub.length ? `<div class="chips" role="group" aria-label="결과 나눠 보기" data-noi18n>${views.map(([k, l]) => `<button class="chip" type="button" data-dlg-view="${k}" aria-pressed="${k === view}">${l}</button>`).join("")}</div>
       <div class="res-list${view === "all" ? " grid" : ""}">${list}</div>
       <p class="small muted res-foot">${pub.some(x => x.source === "ai") ? esc(AI_NOTICE) + " · " : ""}${esc(SUMMARY_NOTICE)}</p>`
       : empty("", "아직 공개된 정리 결과가 없어요", "진행자 확인과 운영진 승인을 거친 뒤 공개돼요.")}</section>`;

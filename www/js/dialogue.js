@@ -194,7 +194,7 @@ export function dialogueNow({ phase = "setup", topics = 0, checkedIn = false, vo
     if (!table) return { key: "lost", step: 2, title: "현장 운영진을 찾아 주세요", text: "아직 배정된 테이블이 없어요. 운영진이 자리를 안내해 드려요." };
     if (role === "scribe") return { key: "write", step: 2, title: "나온 이야기를 적어 주세요", text: "세 칸에 요점만 적으면 저절로 저장돼요.", go: "note", button: "메모 적기" };
     if (role === "facilitator") return { key: "lead", step: 2, title: "고르게 말하도록 이끌어 주세요", text: "말하지 못한 분이 있는지, 이름 없이 온 쪽지가 있는지 살펴 주세요.", go: "note", button: "메모와 쪽지 보기" };
-    return { key: "talk", step: 2, title: `${table}번 테이블에서 이야기해요`, text: "말로 꺼내기 어려운 의견은 이름 없이 쪽지로 보낼 수 있어요.", go: "opinion", button: "이름 없이 쪽지 보내기" };
+    return { key: "talk", step: 2, title: "우리 테이블에서 이야기해요", text: "말로 꺼내기 어려운 의견은 이름 없이 쪽지로 보낼 수 있어요.", go: "opinion", button: "이름 없이 쪽지 보내기" };
   }
   if (phase === "done") {
     if (role === "facilitator" && summaryStatus === "draft") return { key: "check", step: 3, title: "정리문을 확인해 주세요", text: "확인을 마치면 운영진이 승인한 뒤 모두에게 공개돼요.", go: "check", button: "정리문 확인하기" };

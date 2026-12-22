@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { programMinutes, programSchedule, PROGRAMS, tallyVotes, pickTopics, planTables, remainingMs, fmtRemain, summaryFlags, isDialogueMember, sortTopics, DIALOGUE } from "../www/js/dialogue.js";
+import { programMinutes, programSchedule, PROGRAMS, tallyVotes, pickTopics, planTables, remainingMs, fmtRemain, summaryFlags, isDialogueMember, sortTopics, DIALOGUE, splitNote, joinNote, summaryCard, dialogueNow, DLG_STEPS, timeCue, nextAfterDiscussion } from "../www/js/dialogue.js";
 
 const CHOICE = ["c1", "c2", "c3", "c4", "c5"];
 
@@ -117,4 +117,70 @@ test("2.1.0 입장 인원으로 예상 테이블 수: 주제당 1개, 10명 넘�
   assert.equal(tableForecast(60), 6);
   assert.equal(tableForecast(61), 12);
   assert.ok(checkinCodeOk("0412") && !checkinCodeOk("12a4") && !checkinCodeOk("123"));
+});
+
+// ───── 대화 화면 네 개(지금 할 일·세 칸 메모·대형 화면·결과 카드) ─────
+test("세 칸 메모: 나누고 합쳐도 같은 글이고, 예전 메모는 모두 '나온 의견'에 남음", () => {
+  const parts = { ideas: "- 첫째\n- 둘째", agree: "- 함께", differ: "- 달리" };
+  const text = joinNote(parts);
+  assert.equal(text, "○ 나온 의견\n- 첫째\n- 둘째\n○ 함께 동의한 점\n- 함께\n○ 다른 의견\n- 달리");
+  assert.deepEqual(splitNote(text), parts);
+  assert.equal(joinNote(splitNote(text)), text);
+  // 예전 한 칸 메모: 앱이 동의·반대를 짐작하지 않음
+  assert.deepEqual(splitNote("- 의견 A\n- 소수 의견: B"), { ideas: "- 의견 A\n- 소수 의견: B", agree: "", differ: "" });
+  // 예전 안내 글처럼 칸 이름을 직접 적은 메모도 읽음
+  assert.deepEqual(splitNote("- 나온 의견\nA\n- 함께 동의한 점\nB\n- 다른 의견(소수 의견)\nC"), { ideas: "A", agree: "B", differ: "C" });
+  // 비어 있으면 빈 글(AI 정리 프로그램이 빈 메모를 건너뜀)
+  assert.equal(joinNote({ ideas: " \n ", agree: "", differ: "" }), "");
+  assert.equal(joinNote({ differ: "- 하나" }), "○ 다른 의견\n- 하나");
+  assert.deepEqual(splitNote(undefined), { ideas: "", agree: "", differ: "" });
+});
+
+test("결과 카드: 동의한 점이 없으면 '모인 의견'을 제 이름으로 보여 주고, 형식이 없으면 글 그대로", () => {
+  const a = summaryCard("○ 핵심 쟁점\n- 쟁점\n○ 모인 의견\n- 가\n○ 함께 동의한 점\n- 나\n○ 다른 의견(소수 의견)\n- 다\n- 라\n○ 진행자 확인 필요\n- 마");
+  assert.deepEqual(a, { left: { label: "함께 동의한 점", items: ["나"] }, differ: ["다", "라"] });
+  assert.deepEqual(summaryCard("○ 모인 의견\n- 가\n○ 다른 의견(소수 의견)\n- 다"), { left: { label: "모인 의견", items: ["가"] }, differ: ["다"] });
+  assert.deepEqual(summaryCard("○ 여러 주제에 공통으로 나온 의견\n- 공\n○ 다른 의견(소수 의견)\n- 다").left, { label: "공통으로 나온 의견", items: ["공"] });
+  assert.equal(summaryCard("자유롭게 쓴 글"), null);
+  assert.equal(summaryCard(""), null);
+});
+
+test("지금 할 일: 단계·역할마다 하나만 고르고, 입장 코드가 없어도 투표를 막지 않음", () => {
+  const at = (phase, more = {}) => dialogueNow({ phase, topics: 8, ...more });
+  assert.equal(dialogueNow({ phase: "setup", topics: 0 }).key, "wait");
+  assert.equal(at("setup").key, "checkin");
+  assert.equal(at("setup", { checkedIn: true }).go, "topics");
+  assert.equal(at("voting").key, "vote");
+  assert.equal(at("voting", { checkedIn: true }).key, "vote");
+  assert.equal(at("voting", { voted: true }).key, "checkin");
+  assert.equal(at("voting", { voted: true, checkedIn: true }).key, "voted");
+  assert.match(at("closed", { table: 3 }).title, /^3번 테이블/);
+  assert.equal(at("closed", { checkedIn: true }).key, "seating");
+  assert.equal(at("closed").key, "checkin");
+  assert.equal(at("discussion", { table: 3 }).go, "opinion");
+  assert.equal(at("discussion", { table: 3, role: "scribe" }).go, "note");
+  assert.equal(at("discussion", { table: 3, role: "facilitator", summaryStatus: "draft" }).go, "note");
+  assert.equal(at("discussion").go, undefined);
+  assert.equal(at("done", { table: 3, role: "facilitator", summaryStatus: "draft" }).go, "check");
+  assert.equal(at("done", { table: 3 }).go, "survey");
+  assert.equal(at("done", { table: 3, surveyed: true, published: 1 }).go, "result");
+  assert.equal(at("done", { surveyed: true }).key, "wrap");
+  for (const phase of DIALOGUE.phases) for (const role of ["", "scribe", "facilitator"]) for (const table of [0, 2]) {
+    const now = at(phase, { role, table });
+    assert.ok(now.title && now.text && now.step >= 0 && now.step < DLG_STEPS.length, `${phase}·${role}·${table}`);
+    assert.equal(!!now.go, !!now.button, `${phase}·${role}: 단추 이름과 갈 곳은 함께`);
+  }
+});
+
+test("대형 화면: 5분부터 알림 글이 붙고, 다음 순서는 시간표의 토론 바로 뒤", () => {
+  assert.equal(timeCue(null), "");
+  assert.equal(timeCue(5 * 60_000 + 1), "");
+  assert.match(timeCue(5 * 60_000), /^5분/);
+  assert.match(timeCue(30_000), /곧 끝나요/);
+  assert.match(timeCue(0), /끝났어요/);
+  for (const key of Object.keys(PROGRAMS)) {
+    const items = PROGRAMS[key].items, i = items.findIndex(x => x[2] === "discussion");
+    assert.equal(nextAfterDiscussion(key), items[i + 1][0]);
+  }
+  assert.equal(nextAfterDiscussion("없음"), nextAfterDiscussion("3h"));
 });

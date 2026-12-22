@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>평화학교 대화 화면 시제품</title>
+<meta name="claude:search" content="한반도 평화학교 앱의 사회적 대화 화면 네 가지(지금 할 일, 서기 메모 세 칸, 대형 화면, 결과 한눈에)를 눌러 보는 시제품. 왼쪽에서 장면을 고르면 오른쪽 휴대폰 또는 PC 크기 화면이 바뀜. 이름과 의견은 모두 가상 자료이고 서버에 연결하지 않음. 앱 목업, 프로토타입.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@900&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1626);--ink:light-dark(#14233c,#eaf0fa);--sub:light-dark(#51607a,#a9b7cf);--stage:light-dark(#173c74,#122e5a);--line:light-dark(#d5dce8,#2b3a55);--on:light-dark(#173c74,#9fc3ff);--onink:light-dark(#fff,#0d1626);--frame:#0a0f1a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans KR",sans-serif;overflow-x:clip;word-break:keep-all}
+main{display:grid;min-height:100vh}
+.side{padding:24px 20px;display:grid;gap:18px;align-content:start}
+h1{font:900 32px/1.2 "Noto Serif KR",serif;margin:0;text-wrap:balance}
+p{margin:0;color:var(--sub);text-wrap:pretty}
+fieldset{border:0;margin:0;padding:0}
+legend{padding:0;margin-bottom:8px;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:none;color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:var(--onink)}
+button:focus-visible{outline:3px solid #e0a63a;outline-offset:2px}
+#scenes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#scenes button{text-align:left}
+#hint{color:var(--ink)}
+.stage{background:var(--stage);padding:20px 16px 28px;display:grid;justify-items:center;align-content:start;gap:12px}
+.dev{background:var(--frame);border-radius:30px;padding:9px;position:relative}
+.dev.pc{border-radius:14px;padding:8px}
+.scr{overflow:hidden;border-radius:22px;background:#fff}
+.pc .scr{border-radius:8px}
+iframe{border:0;display:block;transform-origin:0 0;background:#fff}
+.stage p{color:#dbe6f8;font-size:14px;text-align:center}
+@media(min-width:900px){main{grid-template-columns:360px minmax(0,1fr)}.side{padding:36px 28px}#scenes{grid-template-columns:1fr}h1{font-size:36px}.stage{align-content:center;padding:28px}}
+</style>
+</head>
+<body>
+<main>
+<section class="side">
+  <div><h1>평화학교 대화 화면</h1><p>눌러 보는 시제품이에요. 이름과 의견은 모두 가상이고, 실제 앱과 이어져 있지 않아요.</p></div>
+  <fieldset><legend>볼 화면</legend><div id="scenes"></div></fieldset>
+  <fieldset><legend id="optName">상황</legend><div class="row" id="opts"></div></fieldset>
+  <fieldset><legend>크기</legend><div class="row" id="sizes"></div></fieldset>
+  <p id="hint" aria-live="polite"></p>
+  <div class="row"><button id="again" type="button">이 화면 처음부터 다시</button></div>
+</section>
+<section class="stage"><div class="dev" id="dev"><div class="scr" id="scr"></div></div><p id="cap"></p></section>
+</main>
+<script>
+{
+const T = [["18분 남음", { left: 18 }], ["4분 남음", { left: 4 }], ["시간 끝", { left: 0 }]];
+const SCENES = [
+  { id: "now", name: "지금 할 일", size: "phone", opt: "진행 단계", opts: [
+    ["입장", { scene: "setup", role: "member" }, "입장 코드 2715를 넣고 단추를 눌러 보세요. 시간표와 안내는 아래에 접혀 있어요."],
+    ["투표", { scene: "voting", role: "member" }, "주제 세 개를 고르고 큰 단추를 눌러 보세요."],
+    ["토론", { scene: "discussion", role: "member", left: 18 }, "내 테이블과 남은 시간이 먼저 보여요. 의견도 이름 없이 보낼 수 있어요."],
+    ["결과", { scene: "done", role: "member" }, "만족도 조사까지 마치면 결과로 가는 단추 하나만 크게 남아요."]] },
+  { id: "note", name: "서기 메모 세 칸", size: "phone", opt: "남은 시간", opts: T.map(([n, o], i) => [n, { scene: "discussion", role: "scribe", ...o }, ["세 칸에 적고 4초쯤 기다리면 저절로 저장돼요. 이름 없이 온 쪽지도 펼쳐 보세요.", "5분 아래로 내려가면 시간 색이 바뀌어요.", "시간이 끝난 뒤의 모습이에요."][i]]) },
+  { id: "big", name: "대형 화면", size: "pc", opt: "남은 시간", opts: T.map(([n, o], i) => [n, { scene: "discussion", role: "admin", big: true, ...o }, ["행사장 앞 화면에 띄우는 모습이에요. 남은 시간, 테이블별 주제, 다음 순서가 보여요.", "5분 아래로 내려가면 색이 바뀌어 멀리서도 알 수 있어요.", "시간이 끝난 뒤의 모습이에요."][i]]) },
+  { id: "result", name: "결과 한눈에", size: "phone", opt: "나눠 보기", opts: [
+    ["전체", { scene: "done", role: "member", view: "all" }, "함께 동의한 점과 다른 의견이 나란히 있어요. PC 크기로 바꾸면 카드가 두 줄로 놓여요."],
+    ["주제별", { scene: "done", role: "member", view: "topic" }, "토론 주제마다 묶어서 보여요. 아직 공개하지 않은 주제는 그렇다고 알려 줘요."],
+    ["내 테이블", { scene: "done", role: "member", view: "mine" }, "내가 앉은 테이블의 결과만 보여요."]] }
+];
+const SIZES = { phone: ["휴대폰", 390, 780], pc: ["PC", 1280, 800] };
+const $ = i => document.getElementById(i);
+let s = 0, o = 0, size = "phone";
+const btn = (label, on, act) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.setAttribute("aria-pressed", on); b.onclick = act; return b; };
+function fit() {
+  const [, w, h] = SIZES[size], pad = size === "pc" ? 16 : 18, room = $("dev").parentElement.clientWidth - (innerWidth >= 900 ? 56 : 32) - pad;
+  const tall = innerWidth >= 900 ? innerHeight - 56 - pad - 40 : 9999, k = Math.min(1, room / w, Math.max(tall / h, .45));
+  $("scr").style.width = w * k + "px"; $("scr").style.height = h * k + "px";
+  const f = $("scr").firstChild; if (f) { f.width = w; f.height = h; f.style.transform = `scale(${k})`; }
+}
+function load() {
+  const [name, want] = SCENES[s].opts[o], f = document.createElement("iframe");
+  f.name = JSON.stringify(want); f.title = `${SCENES[s].name} ${name} 화면`; f.src = "app/index.html";
+  $("scr").replaceChildren(f); fit();
+}
+function draw(reload = true) {
+  const c = SCENES[s];
+  $("scenes").replaceChildren(...SCENES.map((x, i) => btn(x.name, i === s, () => { s = i; o = 0; size = x.size; draw(); })));
+  $("optName").textContent = c.opt;
+  $("opts").replaceChildren(...c.opts.map(([n], i) => btn(n, i === o, () => { o = i; draw(); })));
+  $("sizes").replaceChildren(...Object.keys(SIZES).map(k => btn(SIZES[k][0], k === size, () => { size = k; $("dev").className = "dev " + k; draw(false); })));
+  $("dev").className = "dev " + size; $("hint").textContent = c.opts[o][2]; $("cap").textContent = `${SIZES[size][0]} 크기 · 시제품 · 가상 자료`;
+  reload ? load() : fit();
+}
+$("again").onclick = load;
+addEventListener("resize", fit);
+draw();
+}
+</script>
+</body>
+</html>

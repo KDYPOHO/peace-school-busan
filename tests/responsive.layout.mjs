@@ -99,7 +99,7 @@ for (const [engineName, engine] of engines) {
           }
           // 사회적 대화 화면(자문위원 '대화' 탭, 운영진 '과정 > 사회적 대화')도 넘치지 않음
           await page.locator(role === 'p' ? '[data-tab="dlg"]' : '[data-tab="course"]').click();
-          await page.locator(role === 'p' ? '#noteText' : '#dlgProgram').waitFor();
+          await page.locator(role === 'p' ? '#note_ideas' : '#dlgProgram').waitFor();
           const d = await measure(page);
           assert.ok(d.docW <= width, `${where} 사회적 대화: 문서 폭 ${d.docW}px`);
           assert.deepEqual(d.overflow, [], `${where} 사회적 대화: 본문 밖으로 넘친 요소`);
@@ -126,10 +126,11 @@ if (engines.length) test('웹: 의견 쪽지를 보내면 진행자 목록에 �
       await p.goto(url);
       await p.locator('[data-demo="p"]').click();
       await p.locator('[data-tab="dlg"]').click();
+      await p.locator('[data-fold="opinion"] > summary').click();
       await p.locator('#opText').fill('청년 참여 사례를 더 듣고 싶어요');
       await p.locator('#opSend').click();
       await p.getByText('1 / 3', { exact: true }).waitFor();
-      await p.getByText('우리 테이블 의견 쪽지').waitFor();
+      await p.locator('#slipCount').waitFor();
       assert.ok(await p.getByText('청년 참여 사례를 더 듣고 싶어요').count() >= 1, `${where}: 보낸 쪽지가 진행자 목록에 없음`);
       const d = await measure(p);
       assert.deepEqual(d.overflow, [], `${where} 의견 쪽지: 본문 밖으로 넘친 요소`);

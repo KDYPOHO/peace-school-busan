@@ -1470,7 +1470,7 @@ const VIEWS = {
     const who = q => { const u = S.users.find(x => x.uid === q.uid); return esc(u ? u.name + " · " + u.no : "참가자"); };
     const article = q => {
       const sending = S.answerSending.has(q.id);
-      return `<article class="li"><div class="body"><div class="small muted">${who(q)} · ${fmtTime(q.at)}</div><div class="inquiry-text" data-noi18n>${esc(q.text)}</div>${q.answer ? inquiryReply(q) : `<form class="form inquiry-reply" data-ans="${esc(q.id)}"><label class="f">답변<textarea rows="3" maxlength="500" required>${esc(S.answerDrafts[q.id])}</textarea></label><p class="err" role="alert" ${S.answerErrors[q.id] ? "" : "hidden"}>${esc(S.answerErrors[q.id])}</p><button class="btn" type="submit" ${sending ? "disabled" : ""}>${sending ? "보내는 중…" : S.answerErrors[q.id] ? "다시 보내기" : "답변 보내기"}</button></form>`}</div></article>`;
+      return `<article class="li"><div class="body"><div class="small muted">${who(q)} · ${fmtTime(q.at)}</div><div class="inquiry-text" data-noi18n>${esc(q.text)}</div>${q.answer ? inquiryReply(q) : `<form class="form inquiry-reply" data-ans="${esc(q.id)}"><label class="f">답변<textarea rows="3" maxlength="500" required>${esc(S.answerDrafts[q.id])}</textarea></label><p class="err" role="alert" ${S.answerErrors[q.id] ? "" : "hidden"}>${esc(S.answerErrors[q.id])}</p><button class="btn" data-send-ans="${esc(q.id)}" type="submit" ${sending ? "disabled" : ""}>${sending ? "보내는 중…" : S.answerErrors[q.id] ? "다시 보내기" : "답변 보내기"}</button></form>`}</div></article>`;
     };
     const none = `<p class="small muted">${S.helpFilter === "open" ? "답변을 기다리는 문의가 없어요." : "답변한 문의가 없어요."}</p>`;
     const inbox = `

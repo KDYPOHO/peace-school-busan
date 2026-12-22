@@ -12,7 +12,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans KR",sans-serif;overflow-x:clip;word-break:keep-all}
-main{display:grid;min-height:100vh}
+main{display:grid;grid-template-columns:minmax(0,1fr);min-height:100vh}
 .side{padding:24px 20px;display:grid;gap:18px;align-content:start}
 h1{font:900 32px/1.2 "Noto Serif KR",serif;margin:0;text-wrap:balance}
 p{margin:0;color:var(--sub);text-wrap:pretty}
@@ -25,7 +25,7 @@ button:focus-visible{outline:3px solid #e0a63a;outline-offset:2px}
 #scenes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #scenes button{text-align:left}
 #hint{color:var(--ink)}
-.stage{background:var(--stage);padding:20px 16px 28px;display:grid;justify-items:center;align-content:start;gap:12px}
+.stage{background:var(--stage);padding:20px 16px 28px;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-content:start;gap:12px}
 .dev{background:var(--frame);border-radius:30px;padding:9px;position:relative}
 .dev.pc{border-radius:14px;padding:8px}
 .scr{overflow:hidden;border-radius:22px;background:#fff}
@@ -65,7 +65,7 @@ const SCENES = [
 ];
 const SIZES = { phone: ["휴대폰", 390, 780], pc: ["PC", 1280, 800] };
 const $ = i => document.getElementById(i);
-let s = 0, o = 0, size = "phone";
+let s = 0, o = 0, size = "phone", picked = false;
 const btn = (label, on, act) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.setAttribute("aria-pressed", on); b.onclick = act; return b; };
 function fit() {
   const [, w, h] = SIZES[size], pad = size === "pc" ? 16 : 18, room = $("dev").parentElement.clientWidth - (innerWidth >= 900 ? 56 : 32) - pad;
@@ -86,6 +86,9 @@ function draw(reload = true) {
   $("sizes").replaceChildren(...Object.keys(SIZES).map(k => btn(SIZES[k][0], k === size, () => { size = k; $("dev").className = "dev " + k; draw(false); })));
   $("dev").className = "dev " + size; $("hint").textContent = c.opts[o][2]; $("cap").textContent = `${SIZES[size][0]} 크기 · 시제품 · 가상 자료`;
   reload ? load() : fit();
+  // 휴대폰에서는 고르는 곳 아래에 화면이 있으므로 고른 뒤 그쪽으로 내려 줌
+  if (picked && innerWidth < 900) $("dev").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  picked = true;
 }
 $("again").onclick = load;
 addEventListener("resize", fit);

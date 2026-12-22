@@ -141,6 +141,7 @@ body.doc h2{scroll-margin-top:24px}
   /* 지금 할 일: 투표 주제는 두 칸, 진행 줄과 글은 왼쪽에 맞춘다. 대형 화면의 테이블 자리는 세 칸 */
   .now-votes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .big-tables{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .checkin-row{max-width:480px}
 
   /* 목록·상세 2분할 (js/app.js가 중간·넓은 화면에서만 그린다): 왼쪽 목록 | 오른쪽 상세.
      상세 칸은 목록을 밀어도 화면에 남고, 내용이 길면 상세 칸 안에서 민다 (--pane-h는 본문 높이에 맞춰 app.js가 넣는다) */
@@ -241,7 +242,11 @@ body.doc h2{scroll-margin-top:24px}
   main[data-sub="dlg"][data-roomy] .dlg-note.solo .note-parts{grid-template-columns:repeat(3,minmax(0,1fr))}
   main[data-sub="dlg"][data-roomy] .res-list.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   main[data-sub="dlg"][data-roomy] .res-list.grid > :only-child{grid-column:1 / -1}
+  /* 행사장 화면은 멀리서 보므로 창이 넓을수록 주제 글자도 커진다 */
+  .big-tables li{font-size:1.15rem;font-size:max(1.15rem,1.5vw)}
+  .big-tables li b{font-size:1.4em}
   .big-tables.many{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .big-tables.many li{font-size:1rem;font-size:max(1rem,1.2vw)}
   main[data-sub="dlg"][data-roomy] > .dlgops-topics,main[data-sub="dlg"][data-roomy] > .dlgops-tables{grid-column:auto}
 
   /* 2분할: 목록은 조금 좁게, 상세는 넓게. 참가자는 표가 넓고 상세 칸이 좁다 */

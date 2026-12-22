@@ -33,7 +33,9 @@ function inspect() {
   const items = [...area.querySelectorAll('*')].filter(el => (/^(TEXTAREA|INPUT|SELECT)$/.test(el.tagName) || [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) && shown(el)).map(el => {
     const range = document.createRange(); range.selectNodeContents(el);
     const box = /^(TEXTAREA|INPUT|SELECT|BUTTON)$/.test(el.tagName) ? el.getBoundingClientRect() : range.getBoundingClientRect(), s = getComputedStyle(el);
-    return { el, x: Math.round(box.left), y: Math.round(box.top), w: Math.round(box.width), h: Math.round(box.height), size: parseFloat(s.fontSize), color: s.color, text: (el.value || el.textContent).trim().replace(/\s+/g, ' ').slice(0, 26), cut: el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 && s.display !== 'inline' && s.overflowX !== 'visible' };
+    // 줄 높이가 글자보다 낮은 큰 숫자는 글자 상자가 줄 밖으로 나오므로 세로는 요소의 칸까지만 봄
+    const own = el.getBoundingClientRect(), top = s.display === 'inline' ? box.top : Math.max(box.top, own.top), bottom = s.display === 'inline' ? box.bottom : Math.min(box.bottom, own.bottom);
+    return { el, x: Math.round(box.left), y: Math.round(top), w: Math.round(box.width), h: Math.round(bottom - top), size: parseFloat(s.fontSize), text: (el.value || el.textContent).trim().replace(/\s+/g, ' ').slice(0, 26), cut: el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 && s.display !== 'inline' && s.overflowX !== 'visible' };
   }).filter(i => i.w && i.h);
   const overlap = [];
   items.forEach((a, i) => items.slice(i + 1).forEach(b => {
@@ -43,8 +45,7 @@ function inspect() {
   }));
   return {
     doc: document.documentElement.scrollWidth, wide, overlap, cut: items.filter(i => i.cut).map(i => i.text),
-    out: items.filter(i => i.x < 0 || i.x + i.w > wide + 1).map(i => i.text), small: items.filter(i => i.size < 11).map(i => `${i.text} ${i.size}`),
-    map: items.map(i => `${i.x},${i.y} ${i.w}x${i.h} ${i.size}px ${i.color.replace(/\s/g, '')} ${i.text}`)
+    out: items.filter(i => i.x < 0 || i.x + i.w > wide + 1).map(i => i.text), small: items.filter(i => i.size < 11).map(i => `${i.text} ${i.size}`)
   };
 }
 
@@ -62,10 +63,9 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]].filter
       await page.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: `${qr}\nexport default qrcode;` }));
       await page.goto(url);
       const press = label => page.locator('.side').getByRole('button', { name: label, exact: true }).click();
-      const app = async selector => { const f = await (await page.locator('#scr iframe').elementHandle()).contentFrame(); await f.locator(selector).first().waitFor(); await f.locator('#splash').waitFor({ state: 'detached' }); await f.evaluate(() => document.fonts.ready); await page.waitForTimeout(1100); return f; };
+      const app = async selector => { const f = await (await page.locator('#scr iframe').elementHandle()).contentFrame(); await f.locator(selector).first().waitFor(); await f.locator('#splash').waitFor({ state: 'detached' }); await f.evaluate(() => document.fonts.ready); await page.waitForTimeout(400); return f; };
       const look = async (f, where) => {
         const m = await f.evaluate(inspect);
-        if (name === 'chromium') console.log(`\n[배치] ${where}\n${m.map.join('\n')}`);
         if (m.doc > m.wide) problems.push(`${where}: 가로로 넘침 ${m.doc} > ${m.wide}`);
         for (const [what, list] of [['겹침', m.overlap], ['잘림', m.cut], ['화면 밖', m.out], ['너무 작은 글자', m.small]]) if (list.length) problems.push(`${where}: ${what} ${list.join(' / ')}`);
       };
@@ -121,7 +121,9 @@ for (const [name, engine] of [['chromium', chromium], ['webkit', webkit]].filter
       }
       // 실제 휴대폰으로 열었을 때도 시제품 틀이 화면을 넘지 않음
       await page.setViewportSize({ width: 360, height: 740 });
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 360, '시제품 틀: 휴대폰에서 가로로 넘침');
+      await page.waitForTimeout(300);
+      const frame = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, dev: Math.round(document.querySelector('#dev').getBoundingClientRect().right) }));
+      if (frame.doc > 360 || frame.dev > 360) problems.push(`시제품 틀: 휴대폰에서 가로로 넘침 ${JSON.stringify(frame)}`);
       assert.deepEqual(errors, [], '시제품 오류');
       assert.deepEqual(problems, [], '글자 배치 문제');
       const allowed = ['127.0.0.1', 'cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];

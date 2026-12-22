@@ -21,13 +21,13 @@
     "@capacitor/core": "^7.4.0",
     "@capacitor/ios": "^7.4.0",
     "@capacitor/local-notifications": "^7.0.7",
-    "firebase": "11.10.0",
+    "firebase": "13.5.1",
     "html5-qrcode": "2.3.8",
     "qrcode-generator": "1.4.4"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.0",
-    "@firebase/rules-unit-testing": "4.0.1",
+    "@firebase/rules-unit-testing": "6.0.0",
     "esbuild": "0.25.12",
     "playwright": "1.65.1"
   },

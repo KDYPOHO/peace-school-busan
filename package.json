@@ -17,16 +17,16 @@
     "test:layout": "node --test tests/*.layout.mjs"
   },
   "dependencies": {
-    "@capacitor/android": "^7.4.0",
-    "@capacitor/core": "^7.4.0",
-    "@capacitor/ios": "^7.4.0",
-    "@capacitor/local-notifications": "^7.0.7",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/local-notifications": "^9.0.1",
     "firebase": "11.10.0",
     "html5-qrcode": "2.3.8",
     "qrcode-generator": "1.4.4"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.4.0",
+    "@capacitor/cli": "^9.2.0",
     "@firebase/rules-unit-testing": "4.0.1",
     "esbuild": "0.25.12",
     "playwright": "1.65.1"
